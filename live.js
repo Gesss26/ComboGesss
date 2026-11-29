@@ -7,7 +7,7 @@
 (function () {
   "use strict";
 
-  const API_URL = "https://api.football-data.org/v4/matches";
+  // Il browser non può chiamare football-data.org direttamente (CORS): si passa da un proxy (vedi proxy-live-worker.js)
   // Campionati dell'app raggiungibili col piano gratuito di football-data.org
   const CODE_MAP = { SA: "I1", PL: "E0", ELC: "E1", PD: "SP1", BL1: "D1", FL1: "F1" };
   const FILES_MS = 120000;                 // rilettura file dati
@@ -16,14 +16,14 @@
   const RESULTS_XLSX = "./data/all-euro-data-2026-2027.xlsx";
   const FIXTURES_XLSX = "./data/fixtures.xlsx";
   const LIVE_JSON = "./data/live.json";    // opzionale: [{Div,Date,HomeTeam,AwayTeam,FTHG,FTAG}]
-  const LS_TOKEN = "cg_fd_token", LS_AUTO = "cg_auto_refresh";
+  const LS_PROXY = "cg_live_proxy", LS_AUTO = "cg_auto_refresh";
 
   const esc = v => String(v == null ? "" : v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const $ = s => document.querySelector(s);
   const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 
-  let token = lsGet(LS_TOKEN) || "";
+  let proxy = lsGet(LS_PROXY) || "";
   let auto = lsGet(LS_AUTO) !== "0";
   let liveRows = [];                // risultati FINALI presi dall'API (si ri-applicano dopo ogni ricarica file)
   let board = [];                   // partite di oggi mostrate nel pannello
@@ -114,14 +114,14 @@
   }
 
   async function pollApi(manual) {
-    if (!token) { apiMsg = "Inserisci il token per attivare i risultati live."; render(); return; }
+    if (!proxy) { apiMsg = "Inserisci l’indirizzo del proxy per attivare i risultati live."; render(); return; }
     if (busy) return;
     busy = true;
     try {
       const now = new Date(), tomorrow = new Date(now.getTime() + 864e5);
-      const resp = await fetch(`${API_URL}?dateFrom=${ymd(now)}&dateTo=${ymd(tomorrow)}`, { headers: { "X-Auth-Token": token } });
+      const resp = await fetch(`${proxy}${proxy.includes("?") ? "&" : "?"}dateFrom=${ymd(now)}&dateTo=${ymd(tomorrow)}`);
       lastApi = Date.now();
-      if (resp.status === 401 || resp.status === 403) { apiMsg = "Token non valido o non abilitato."; board = []; return; }
+      if (resp.status === 401 || resp.status === 403) { apiMsg = "Token del proxy non valido o non abilitato."; board = []; return; }
       if (resp.status === 429) { apiMsg = "Troppe richieste: riprovo tra poco."; return; }
       if (!resp.ok) { apiMsg = `Errore dal servizio (${resp.status}).`; return; }
       const data = await resp.json();
@@ -151,13 +151,13 @@
       } else if (manual) toast("Nessun nuovo risultato");
     } catch (e) {
       console.warn("Risultati live non raggiungibili:", e);
-      apiMsg = "Servizio non raggiungibile dal browser (rete o CORS). In alternativa usa ./data/live.json.";
+      apiMsg = "Proxy non raggiungibile: controlla l’indirizzo e che il Worker sia attivo.";
     } finally { busy = false; render(); scheduleApi(); }
   }
 
   function scheduleApi() {
     clearTimeout(apiTimer);
-    if (!auto || !token) return;
+    if (!auto || !proxy) return;
     const near = board.some(b => b.k === "live" || (b.k === "pre" && Math.abs(b.ko - Date.now()) < 20 * 60e3));
     apiTimer = setTimeout(() => { if (!document.hidden) pollApi(false); else scheduleApi(); }, near ? POLL_LIVE_MS : POLL_IDLE_MS);
   }
@@ -220,7 +220,7 @@
   const hhmm = ms => ms ? new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "—";
 
   function boardHtml() {
-    if (!token) return "";
+    if (!proxy) return "";
     if (!board.length) return `<div class="lv-msg">Nessuna partita di oggi nei campionati raggiungibili.</div>`;
     const by = {};
     board.forEach(b => (by[b.div] = by[b.div] || []).push(b));
@@ -239,7 +239,7 @@
     const box = $("#lv-body");
     if (!box) return;
     const st = $("#lv-status");
-    st.textContent = (apiMsg || (token ? `Ultimo controllo live ${hhmm(lastApi)}${unmatched ? ` • ${unmatched} risultato/i non abbinato/i ai tuoi dati` : ""}` : "")) +
+    st.textContent = (apiMsg || (proxy ? `Ultimo controllo live ${hhmm(lastApi)}${unmatched ? ` • ${unmatched} risultato/i non abbinato/i ai tuoi dati` : ""}` : "")) +
       `${lastFiles ? ` • file dati ${hhmm(lastFiles)}` : ""}`;
     box.innerHTML = boardHtml();
   }
@@ -251,12 +251,12 @@
     o.innerHTML = `<div class="lv-panel">
       <div class="lv-top"><h3>⚡ Risultati live</h3><button class="lv-x" data-a="close" aria-label="Chiudi">✕</button></div>
       <div class="lv-bar">
-        <input id="lv-token" type="password" placeholder="Token football-data.org" value="${esc(token)}" autocomplete="off">
+        <input id="lv-proxy" type="url" placeholder="https://tuo-worker.workers.dev" value="${esc(proxy)}" autocomplete="off">
         <button class="lv-btn" data-a="save">Salva</button>
         <button class="lv-btn" data-a="now">🔄 Aggiorna ora</button>
         <label class="lv-chk"><input type="checkbox" id="lv-auto" ${auto ? "checked" : ""}> Auto</label>
       </div>
-      <div class="lv-small">Token gratuito su football-data.org (registrazione). Campionati coperti: Serie A, Premier League, Championship, La Liga, Bundesliga, Ligue 1. Il token resta solo su questo dispositivo.</div>
+      <div class="lv-small">Indirizzo del proxy (Cloudflare Worker) che interroga football-data.org con il tuo token. Campionati coperti: Serie A, Premier League, Championship, La Liga, Bundesliga, Ligue 1.</div>
       <div id="lv-status" class="lv-small"></div>
       <div id="lv-body"></div></div>`;
     o.addEventListener("click", e => {
@@ -264,8 +264,8 @@
       const a = e.target.closest("[data-a]"); if (!a) return;
       if (a.dataset.a === "close") close();
       else if (a.dataset.a === "save") {
-        token = ($("#lv-token").value || "").trim(); lsSet(LS_TOKEN, token);
-        if (token) pollApi(true); else { board = []; apiMsg = ""; clearTimeout(apiTimer); render(); }
+        proxy = ($("#lv-proxy").value || "").trim(); lsSet(LS_PROXY, proxy);
+        if (proxy) pollApi(true); else { board = []; apiMsg = ""; clearTimeout(apiTimer); render(); }
       } else if (a.dataset.a === "now") { refreshFiles(true); pollApi(true); }
     });
     o.addEventListener("change", e => {
@@ -274,7 +274,7 @@
     document.body.appendChild(o);
     document.addEventListener("keydown", onEsc);
     render();
-    if (token && !board.length) pollApi(false);
+    if (proxy && !board.length) pollApi(false);
   }
   function onEsc(e) { if (e.key === "Escape") close(); }
   function close() { const o = $("#lv-overlay"); if (o) o.remove(); document.removeEventListener("keydown", onEsc); }
@@ -288,7 +288,7 @@
       #lv-overlay h3{font-family:Orbitron,sans-serif;font-size:calc(16px * var(--cg-fs,1));margin:0;text-shadow:0 0 10px rgba(34,211,238,.45)}
       #lv-overlay .lv-x{background:none;border:0;color:#86b3d8;font-size:calc(20px * var(--cg-fs,1));cursor:pointer}
       #lv-overlay .lv-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 6px}
-      #lv-overlay input[type=password]{flex:1;min-width:180px;background:rgba(2,12,30,.8);color:#e6f4ff;border:1px solid rgba(56,189,248,.3);border-radius:8px;padding:7px 8px;font-size:calc(13px * var(--cg-fs,1))}
+      #lv-overlay input[type=url]{flex:1;min-width:180px;background:rgba(2,12,30,.8);color:#e6f4ff;border:1px solid rgba(56,189,248,.3);border-radius:8px;padding:7px 8px;font-size:calc(13px * var(--cg-fs,1))}
       #lv-overlay .lv-btn{padding:7px 12px;border-radius:10px;border:1px solid rgba(56,189,248,.35);background:rgba(2,12,30,.6);color:#e6f4ff;font-weight:700;font-size:calc(12px * var(--cg-fs,1));cursor:pointer}
       #lv-overlay .lv-chk{display:flex;gap:5px;align-items:center;font-size:calc(12px * var(--cg-fs,1));color:#b4d6f2}
       #lv-overlay .lv-small{font-size:calc(11px * var(--cg-fs,1));color:#86b3d8;margin-bottom:8px}
@@ -337,9 +337,9 @@
     document.addEventListener("visibilitychange", () => {
       if (document.hidden || !auto) return;
       if (Date.now() - lastFiles > 60000) refreshFiles(false);
-      if (token && Date.now() - lastApi > 60000) pollApi(false);
+      if (proxy && Date.now() - lastApi > 60000) pollApi(false);
     });
-    if (token) setTimeout(() => pollApi(false), 3000);        // primo controllo dopo il caricamento dei dati
+    if (proxy) setTimeout(() => pollApi(false), 3000);        // primo controllo dopo il caricamento dei dati
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
   window.CGLive = { open, close, pollApi, refreshFiles, sim };
