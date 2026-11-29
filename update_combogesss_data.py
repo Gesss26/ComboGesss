@@ -94,15 +94,16 @@ def dl(url, dest):
         return False
 
 def fetch_softvision(slug, code, known, played):
-    if not slug: return []
+    """Ritorna (partite future, risultati giocati non ancora presenti nei dati di football-data.co.uk)."""
+    if not slug: return [], []
     url = urljoin(SV_URL, slug)
     try:
         r = requests.get(url, headers=HDR, timeout=25)
         if r.status_code != 200:
             print(f"[SV HTTP {r.status_code}] {url}")
-            return []
+            return [], []
         soup = BeautifulSoup(r.text, "html.parser")
-        out = []
+        out, res = [], []
         for tr in soup.find_all("tr"):
             tds = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
             if len(tds) < 2: continue
@@ -111,17 +112,46 @@ def fetch_softvision(slug, code, known, played):
             date_str = m_date.group(1)
             match_txt = tds.pop(0) if tds else ""
             res_txt = tds.pop(0) if tds else ""
-            if " - " in match_txt and not re.search(r"\d+\s*-\s*\d+", res_txt):
+            if " - " in match_txt:
                 h_raw, a_raw = match_txt.split(" - ", 1)
                 h = nteam(h_raw, known)
                 a = nteam(a_raw, known)
-                if (h.lower(), a.lower()) not in played:
+                if (h.lower(), a.lower()) in played: continue
+                sc = re.search(r"(\d+)\s*-\s*(\d+)", res_txt)
+                if sc:
+                    hg, ag = int(sc.group(1)), int(sc.group(2))
+                    res.append({"Div": code, "Date": date_str, "Time": "", "HomeTeam": h, "AwayTeam": a,
+                                "FTHG": hg, "FTAG": ag, "FTR": "H" if hg > ag else ("A" if hg < ag else "D")})
+                else:
                     out.append({"Div": code, "Date": date_str, "Time": "15:00", "HomeTeam": h, "AwayTeam": a})
-        print(f"[SV OK] {code}: +{len(out)} partite future")
-        return out
+        print(f"[SV OK] {code}: +{len(out)} partite future, +{len(res)} risultati")
+        return out, res
     except Exception as e:
         print(f"[SV ERR] {code}: {e}")
-        return []
+        return [], []
+
+def patch_euro_xlsx(path, sv_df):
+    """Aggiunge ai fogli del file xlsx i risultati (da Softvision) che football-data.co.uk non ha ancora pubblicato."""
+    if sv_df.empty or not os.path.exists(path): return
+    try:
+        xl = pd.ExcelFile(path)
+        sheets = {s: xl.parse(s) for s in xl.sheet_names}
+        added = 0
+        for code, grp in sv_df.groupby("Div"):
+            base = sheets.get(code)
+            if base is not None and {"HomeTeam", "AwayTeam", "FTHG"}.issubset(base.columns):
+                done = {(str(h).strip().lower(), str(a).strip().lower())
+                        for h, a, g in zip(base["HomeTeam"], base["AwayTeam"], base["FTHG"]) if pd.notna(g) and str(g) != ""}
+                grp = grp[[(h.lower(), a.lower()) not in done for h, a in zip(grp["HomeTeam"], grp["AwayTeam"])]]
+            if grp.empty: continue
+            sheets[code] = pd.concat([base, grp], ignore_index=True) if base is not None else grp.reset_index(drop=True)
+            added += len(grp)
+        if added:
+            with pd.ExcelWriter(path, engine="openpyxl") as w:
+                for s, df_s in sheets.items(): df_s.to_excel(w, sheet_name=s, index=False)
+        print(f"[SV] {added} risultati aggiunti al file xlsx")
+    except Exception as e:
+        print(f"[SV XLSX ERR] {e}")
 
 def main():
     os.makedirs(OUT, exist_ok=True)
@@ -154,7 +184,7 @@ def main():
         except Exception as e:
             print(f"[FIX ERR] {e}")
 
-    frames, extra = [], []
+    frames, extra, sv_results = [], [], []
     for code, (country, flag, name, sv_slug) in LEAGUES.items():
         csv_path = os.path.join(OUT, f"{code}.csv")
         known, played = {}, set()
@@ -170,10 +200,17 @@ def main():
                 if a: known[a.lower()] = a
                 if pd.notna(r.get("FTHG")) and pd.notna(r.get("FTAG")): played.add((h.lower(), a.lower()))
 
-        extra.extend(fetch_softvision(sv_slug, code, known, played))
+        fut, res = fetch_softvision(sv_slug, code, known, played)
+        extra.extend(fut)
+        sv_results.extend(res)
         time.sleep(0.4)
 
+    sv_res_df = pd.DataFrame(sv_results).drop_duplicates(subset=["Div", "HomeTeam", "AwayTeam"]) if sv_results else pd.DataFrame()
+    patch_euro_xlsx(euro_path, sv_res_df)
+
     if frames:
+        if not sv_res_df.empty:
+            frames.append(sv_res_df.assign(DivCode=sv_res_df["Div"]))
         all_df = pd.concat(frames, ignore_index=True)
         all_df.to_csv(os.path.join(OUT, "all_leagues.csv"), index=False, encoding="utf-8")
         print(f"[OK] Salvato all_leagues.csv ({len(all_df)} righe)")

@@ -1,0 +1,43 @@
+name: Aggiorna dati ComboGesss
+
+on:
+  schedule:
+    - cron: "30 5 * * *"    # ogni giorno alle 05:30 UTC (06:30/07:30 in Italia): risultati di ieri
+    - cron: "30 22 * * *"   # e alle 22:30 UTC: risultati delle partite del pomeriggio/sera
+  workflow_dispatch:         # pulsante "Run workflow" per lanciarlo a mano
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aggiorna-dati
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installa librerie
+        run: pip install pandas requests beautifulsoup4 openpyxl
+
+      - name: Aggiorna i dati
+        run: python update_combogesss_data.py
+
+      - name: Salva le modifiche
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica ai dati"
+          else
+            git commit -m "Aggiornamento dati $(date -u +'%Y-%m-%d %H:%M')"
+            git pull --rebase
+            git push
+          fi
