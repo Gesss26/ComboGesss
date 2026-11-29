@@ -93,6 +93,48 @@ def dl(url, dest):
         print(f"[FD ERR] {url}: {e}")
         return False
 
+SCORE_RE = re.compile(r"^\s*(\d{1,2})\s*-\s*(\d{1,2})(?!\d)")
+DATE_RE = re.compile(r"(\d{2}/\d{2}/\d{4})")
+
+def _clean(t):
+    return re.sub(r"\s+", " ", str(t).replace("\u2013", "-").replace("\u2014", "-")).strip()
+
+def _parse_row(cells):
+    """Da una riga di celle estrae (data, casa, trasferta, punteggio|None). Non dipende dall'ordine delle colonne."""
+    cells = [_clean(c) for c in cells if _clean(c)]
+    date_str, match_txt, score = None, None, None
+    for c in cells:
+        if date_str is None:
+            m = DATE_RE.search(c)
+            if m:
+                date_str = m.group(1)
+                continue
+        if match_txt is None and " - " in c and not SCORE_RE.match(c) and re.search(r"[A-Za-z]{2}", c):
+            match_txt = c
+            continue
+        if score is None and SCORE_RE.match(c):
+            sc = SCORE_RE.match(c)
+            score = (int(sc.group(1)), int(sc.group(2)))
+    if not date_str or not match_txt: return None
+    h_raw, a_raw = match_txt.split(" - ", 1)
+    return date_str, h_raw.strip(), a_raw.strip(), score
+
+def _rows_from_html(html):
+    soup = BeautifulSoup(html, "html.parser")
+    rows = []
+    for tr in soup.find_all("tr"):
+        r = _parse_row([td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])])
+        if r: rows.append(r)
+    if rows: return rows
+    # piano B: la pagina non usa tabelle -> cerco nel testo righe "data  Casa - Trasferta  2 - 1"
+    for line in soup.get_text("\n").split("\n"):
+        line = _clean(line)
+        m = re.match(r"^(\d{2}/\d{2}/\d{4})\D*?\s([^\d]+?)\s-\s([^\d]+?)(?:\s+(\d{1,2})\s*-\s*(\d{1,2}))?\s*$", line)
+        if m:
+            sc = (int(m.group(4)), int(m.group(5))) if m.group(4) else None
+            rows.append((m.group(1), m.group(2).strip(), m.group(3).strip(), sc))
+    return rows
+
 def fetch_softvision(slug, code, known, played):
     """Ritorna (partite future, risultati giocati non ancora presenti nei dati di football-data.co.uk)."""
     if not slug: return [], []
@@ -102,29 +144,28 @@ def fetch_softvision(slug, code, known, played):
         if r.status_code != 200:
             print(f"[SV HTTP {r.status_code}] {url}")
             return [], []
-        soup = BeautifulSoup(r.text, "html.parser")
-        out, res = [], []
-        for tr in soup.find_all("tr"):
-            tds = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
-            if len(tds) < 2: continue
-            m_date = re.search(r"(\d{2}/\d{2}/\d{4})", tds.pop(0))
-            if not m_date: continue
-            date_str = m_date.group(1)
-            match_txt = tds.pop(0) if tds else ""
-            res_txt = tds.pop(0) if tds else ""
-            if " - " in match_txt:
-                h_raw, a_raw = match_txt.split(" - ", 1)
-                h = nteam(h_raw, known)
-                a = nteam(a_raw, known)
-                if (h.lower(), a.lower()) in played: continue
-                sc = re.search(r"(\d+)\s*-\s*(\d+)", res_txt)
-                if sc:
-                    hg, ag = int(sc.group(1)), int(sc.group(2))
-                    res.append({"Div": code, "Date": date_str, "Time": "", "HomeTeam": h, "AwayTeam": a,
-                                "FTHG": hg, "FTAG": ag, "FTR": "H" if hg > ag else ("A" if hg < ag else "D")})
-                else:
-                    out.append({"Div": code, "Date": date_str, "Time": "15:00", "HomeTeam": h, "AwayTeam": a})
-        print(f"[SV OK] {code}: +{len(out)} partite future, +{len(res)} risultati")
+        parsed = _rows_from_html(r.text)
+        today = datetime.now().date()
+        out, res, seen = [], [], set()
+        for date_str, h_raw, a_raw, score in parsed:
+            h, a = nteam(h_raw, known), nteam(a_raw, known)
+            key = (h.lower(), a.lower())
+            if key in played or key in seen: continue
+            seen.add(key)
+            if score:
+                try:
+                    d = datetime.strptime(date_str, "%d/%m/%Y").date()
+                except ValueError:
+                    continue
+                if d > today: continue            # un risultato con data futura è un errore di lettura
+                hg, ag = score
+                res.append({"Div": code, "Date": date_str, "Time": "", "HomeTeam": h, "AwayTeam": a,
+                            "FTHG": hg, "FTAG": ag, "FTR": "H" if hg > ag else ("A" if hg < ag else "D")})
+            else:
+                out.append({"Div": code, "Date": date_str, "Time": "15:00", "HomeTeam": h, "AwayTeam": a})
+        print(f"[SV OK] {code}: {len(parsed)} righe lette, +{len(out)} partite future, +{len(res)} risultati")
+        if not parsed:
+            print(f"[SV WARN] {code}: nessuna riga riconosciuta nella pagina {url} (struttura cambiata?)")
         return out, res
     except Exception as e:
         print(f"[SV ERR] {code}: {e}")
