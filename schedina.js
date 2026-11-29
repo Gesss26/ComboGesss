@@ -181,6 +181,31 @@
       }));
   }
 
+  /* ---------- Anti-duplicati: stessa sfida con nomi diversi (es. Lyon / Lione) ---------- */
+  const TEAM_ALIAS = {
+    lione: "lyon", marsiglia: "marseille", siviglia: "sevilla", maiorca: "mallorca", saragozza: "zaragoza",
+    valencia: "valencia", psg: "parissaintgermain", parigi: "parissaintgermain", parissg: "parissaintgermain",
+    monacodimonaco: "monaco", nizza: "nice", lilla: "lille", rennes: "rennes", tolosa: "toulouse",
+    bayern: "bayernmunchen", bayernmonaco: "bayernmunchen", bayernmunich: "bayernmunchen", monacodibaviera: "bayernmunchen",
+    colonia: "koln", cologne: "koln", dortmund: "borussiadortmund", lipsia: "rbleipzig", leipzig: "rbleipzig",
+    manchesterutd: "manchesterunited", manutd: "manchesterunited", manchestercity: "manchestercity", mancity: "manchestercity",
+    spurs: "tottenham", tottenhamhotspur: "tottenham", wolves: "wolverhampton", newcastleutd: "newcastle", newcastleunited: "newcastle",
+    atleticomadrid: "atleticomadrid", athleticbilbao: "athleticclub", athletic: "athleticclub", betis: "realbetis",
+    inter: "internazionale", intermilano: "internazionale", milano: "milan", acmilan: "milan", juve: "juventus",
+    porto: "portofc", lisbona: "sporting", sportinglisbona: "sporting", sportingcp: "sporting", benficalisbona: "benfica",
+    anversa: "antwerp", bruges: "clubbrugge", bruxelles: "anderlecht", copenaghen: "copenhagen", varsavia: "legiawarszawa",
+    belgrado: "crvenazvezda", stellarossa: "crvenazvezda", salisburgo: "salzburg", redbullsalzburg: "salzburg",
+    istanbul: "istanbul", galatasaray: "galatasaray", fenerbahce: "fenerbahce"
+  };
+  function teamKey(name) {
+    let k = String(name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9 ]/g, " ").replace(/\b(fc|ac|as|cf|sc|ssc|afc|us|cd|ud|sv|vfl|vfb|1\.?|ca|rc|og|ogc)\b/g, " ")
+      .replace(/\s+/g, "");
+    return TEAM_ALIAS[k] || k;
+  }
+  // chiave della sfida: indipendente da casa/trasferta e dalla lingua del nome
+  function pairKey(home, away) { return [teamKey(home), teamKey(away)].sort().join("~"); }
+
   /* ---------- Ricerca delle combinazioni ---------- */
   function search(pool) {
     const lo = ST.target - ST.tol, hi = ST.target + ST.tol;
@@ -228,8 +253,19 @@
     const ms = gatherMatches();
     const perMatch = ms.map(({ m, code }) => legsFor(m, code)).filter(a => a.length)
       .sort((a, b) => b[0].pct - a[0].pct);
-    const pool = perMatch.slice(0, 28);
-    for (const arr of perMatch.slice(28)) if (arr.some(l => ST.locked[l.key])) pool.push(arr);
+    // Stessa sfida presente più volte (es. "Lyon-Monaco" e "Lione-Monaco"): tengo una sola partita,
+    // quella con la giocata a percentuale più alta (perMatch è già ordinato per % decrescente).
+    // Se una delle due ha un evento bloccato 🔒, ha la precedenza.
+    const bestByPair = new Map();
+    for (const arr of perMatch) {
+      const k = pairKey(arr[0].home, arr[0].away);
+      const cur = bestByPair.get(k);
+      const locked = arr.some(l => ST.locked[l.key]);
+      if (!cur || (locked && !cur.locked)) bestByPair.set(k, { arr, locked });
+    }
+    const unique = perMatch.filter(arr => bestByPair.get(pairKey(arr[0].home, arr[0].away)).arr === arr);
+    const pool = unique.slice(0, 28);
+    for (const arr of unique.slice(28)) if (arr.some(l => ST.locked[l.key])) pool.push(arr);
 
     const lockedKeys = Object.keys(ST.locked);
     let combos = search(pool).map(buildCombo);
