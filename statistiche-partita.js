@@ -748,7 +748,7 @@
     const inLeague = (name) => {
       const k = String(name || "").trim().toLowerCase();
       if (allowed && allowed.size && !allowed.has(normT(name))) return false;
-      return !divTarget || !homeDiv[k] || homeDiv[k] === divTarget;
+      return true;
     };
 
     const ensureTeam = (rawName) => {
@@ -781,6 +781,7 @@
       const div = String(r.Div || r.DivCode || "").trim().toUpperCase();
       if (divTarget && div && div !== divTarget) continue;
       if (!inLeague(r.HomeTeam || r.Home) || !inLeague(r.AwayTeam || r.Away)) continue;
+      if (!div && divTarget && (homeDiv[String(r.HomeTeam || r.Home || "").trim().toLowerCase()] !== divTarget)) continue;
       if (!isValidCompletedResult(r)) continue;
 
       const dateTs = parseDateTimestamp(r.Date);

@@ -1254,35 +1254,8 @@
         groupedByLeague[item.div].push(item);
       }
 
-      /* Sicurezza anti-mescolanza: se una partita compare in un Div diverso da quello
-         in cui giocano davvero le sue squadre (es. riga con Div sbagliato), la riassegna
-         al campionato dove le due squadre compaiono più spesso. */
-      (function fixMisplacedMatches() {
-        const teamDivCount = {};
-        for (const [d, list] of Object.entries(groupedByLeague)) {
-          for (const m of list) {
-            for (const t of [m.home, m.away]) {
-              const k = t.toLowerCase();
-              (teamDivCount[k] = teamDivCount[k] || {})[d] = (teamDivCount[k][d] || 0) + 1;
-            }
-          }
-        }
-        const bestDiv = (t) => {
-          const c = teamDivCount[t.toLowerCase()] || {};
-          return Object.keys(c).sort((a, b) => c[b] - c[a])[0];
-        };
-        const moved = [];
-        for (const [d, list] of Object.entries(groupedByLeague)) {
-          for (let i = list.length - 1; i >= 0; i--) {
-            const m = list[i];
-            const dh = bestDiv(m.home), da = bestDiv(m.away);
-            if (dh && dh === da && dh !== d) { moved.push([dh, list.splice(i, 1)[0]]); }
-          }
-        }
-        for (const [d, m] of moved) {
-          m.div = d;
-          (groupedByLeague[d] = groupedByLeague[d] || []).push(m);
-        }
+      /* Ordino le partite di ogni campionato per data e ora (il campionato indicato nei dati non viene mai cambiato). */
+      (function sortByDate() {
         for (const list of Object.values(groupedByLeague)) {
           const tkey = (m) => {
             const tm = String(m.time || "").match(/^(\d{1,2}):(\d{2})/);
