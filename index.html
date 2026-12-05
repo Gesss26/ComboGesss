@@ -1119,7 +1119,48 @@
       return roundsMap;
     }
 
+    /* Nome squadra normalizzato per confronti: minuscolo, senza accenti/punteggiatura/spazi. */
+    function cgNormTeam(n) {
+      return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    }
+
+    /* Elimina le partite doppie (stessa coppia casa-trasferta entro 3 giorni), a prescindere dal
+       campionato indicato; tiene la riga che ha già il risultato. */
+    function cgDedupeRows(rows) {
+      const toT = (v) => {
+        const m = String(formatExcelDate(v) || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        return m ? Date.UTC(+m[3], +m[2] - 1, +m[1]) : null;
+      };
+      const hasRes = (r) => r.FTHG !== undefined && r.FTHG !== "" && r.FTAG !== undefined && r.FTAG !== "";
+      const out = [], idx = {};
+      for (const r of rows || []) {
+        const h = cgNormTeam(r.HomeTeam || r.Home), a = cgNormTeam(r.AwayTeam || r.Away);
+        if (!h || !a) { out.push(r); continue; }
+        const k = h + "|" + a, t = toT(r.Date);
+        const list = idx[k] || (idx[k] = []);
+        const dup = list.find(o => o.t === null || t === null || Math.abs(o.t - t) <= 3 * 86400000);
+        if (dup) {
+          if (!hasRes(out[dup.i]) && hasRes(r)) out[dup.i] = r;
+          continue;
+        }
+        list.push({ t, i: out.length });
+        out.push(r);
+      }
+      return out;
+    }
+
     function organizeMatchesIntoRounds(resultsRows, fixturesRows) {
+      /* Pulizia doppioni: risultati, fixture, e fixture già presenti tra i risultati (con risultato). */
+      {
+        const hasRes = (r) => r.FTHG !== undefined && r.FTHG !== "" && r.FTAG !== undefined && r.FTAG !== "";
+        const wasState = resultsRows === state.resultsRows, wasFix = fixturesRows === state.fixturesRows;
+        resultsRows = cgDedupeRows(resultsRows);
+        fixturesRows = cgDedupeRows(fixturesRows);
+        const playedKeys = new Set(resultsRows.filter(hasRes).map(r => cgNormTeam(r.HomeTeam || r.Home) + "|" + cgNormTeam(r.AwayTeam || r.Away) + "|" + formatExcelDate(r.Date)));
+        fixturesRows = fixturesRows.filter(f => !playedKeys.has(cgNormTeam(f.HomeTeam || f.Home) + "|" + cgNormTeam(f.AwayTeam || f.Away) + "|" + formatExcelDate(f.Date)));
+        if (wasState) state.resultsRows = resultsRows;
+        if (wasFix) state.fixturesRows = fixturesRows;
+      }
       const baseDemo = buildDemoRounds();
       const groupedByLeague = {};
       const teamHistoryByDiv = {};
