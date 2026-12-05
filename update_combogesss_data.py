@@ -53,6 +53,7 @@ ALIASES = {
     "eintracht francoforte": "Ein Frankfurt", "monchengladbach": "M'gladbach", "b. monchengladbach": "M'gladbach",
     "st. pauli": "St Pauli", "psg": "Paris SG", "paris saint germain": "Paris SG",
     "st. etienne": "St Etienne", "saint etienne": "St Etienne",
+    "stade brestois": "Brest", "brestois": "Brest", "stade rennais": "Rennes",
 }
 
 def ndate(v):
@@ -149,6 +150,8 @@ def fetch_softvision(slug, code, known, played):
         out, res, seen = [], [], set()
         for date_str, h_raw, a_raw, score in parsed:
             h, a = nteam(h_raw, known), nteam(a_raw, known)
+            if known and (h.lower() not in known or a.lower() not in known):
+                continue   # squadra non di questo campionato -> scarta
             key = (h.lower(), a.lower())
             if key in played or key in seen: continue
             seen.add(key)
