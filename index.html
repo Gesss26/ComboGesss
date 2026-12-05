@@ -1154,7 +1154,122 @@
       return out;
     }
 
+    /* Unificazione nomi squadra: i file possono usare nomi diversi per la stessa squadra
+       (es. "Marsiglia" / "Marseille", "Tolosa" / "Toulouse"). Tutto viene riportato al nome usato
+       nei risultati del campionato, così partite, forma e classifica non si sdoppiano. */
+    const CG_TEAM_ALIASES = {
+      /* Francia – nomi italiani e varianti ufficiali -> nome football-data */
+      marsiglia: "Marseille", olympiquemarseille: "Marseille", olympiquedemarseille: "Marseille", om: "Marseille",
+      tolosa: "Toulouse", tolosafc: "Toulouse", toulousefc: "Toulouse",
+      lione: "Lyon", olympiquelyonnais: "Lyon", olympiquelyon: "Lyon", olympiquedelyon: "Lyon",
+      nizza: "Nice", ognice: "Nice", ogcnice: "Nice",
+      strasburgo: "Strasbourg", rcstrasbourg: "Strasbourg", strasbourgalsace: "Strasbourg",
+      lilla: "Lille", losclille: "Lille", lillelosc: "Lille",
+      psg: "Paris SG", parissaintgermain: "Paris SG", parigisaintgermain: "Paris SG", parigisg: "Paris SG",
+      parissg: "Paris SG", parigi: "Paris SG", parigipsg: "Paris SG",
+      parigifc: "Paris FC", parisfc: "Paris FC",
+      monaco: "Monaco", asmonaco: "Monaco", montecarlo: "Monaco",
+      stadebrestois: "Brest", brest29: "Brest", stadebrestois29: "Brest",
+      stadrennais: "Rennes", staderennais: "Rennes", rennesfc: "Rennes",
+      rclens: "Lens", lensfc: "Lens", rcl: "Lens",
+      fcnantes: "Nantes", nantesfc: "Nantes",
+      montpellierhsc: "Montpellier", montpellierherault: "Montpellier",
+      lehavreac: "Le Havre", havre: "Le Havre", lehavre: "Le Havre", havreac: "Le Havre",
+      stadedereims: "Reims", staderims: "Reims", remsfc: "Reims", reimsfc: "Reims",
+      fclorient: "Lorient", lorientbretagnesud: "Lorient",
+      angerssco: "Angers", scoangers: "Angers",
+      ajauxerre: "Auxerre", auxerrefc: "Auxerre",
+      estactroyes: "Troyes", troyesac: "Troyes", estac: "Troyes",
+      lemansfc: "Le Mans", lemans: "Le Mans",
+      saintetienne: "St Etienne", asse: "St Etienne", asstetienne: "St Etienne", asstetienne42: "St Etienne",
+      stetienne: "St Etienne", sainttienne: "St Etienne", saintetiennefc: "St Etienne",
+      digione: "Dijon", dijonfco: "Dijon", dijonfc: "Dijon",
+      fcmetz: "Metz", metzfc: "Metz",
+      usboulogne: "Boulogne", boulognesurmer: "Boulogne", boulognecote: "Boulogne",
+      asnancy: "Nancy", asnancylorraine: "Nancy", nancylorraine: "Nancy",
+      clermontfoot: "Clermont", clermontfoot63: "Clermont", clermontauvergne: "Clermont",
+      rodezaveyron: "Rodez", rodezaf: "Rodez",
+      stadelavallois: "Laval", lavalmayenne: "Laval",
+      eaguingamp: "Guingamp", guingampfc: "Guingamp",
+      grenoblefoot38: "Grenoble", grenoblefoot: "Grenoble",
+      fcannecy: "Annecy", annecyfc: "Annecy",
+      paufc: "Pau FC", pau: "Pau FC", paufcpyrenees: "Pau FC",
+      redstarfc: "Red Star", redstar93: "Red Star", redstarparis: "Red Star",
+      fcsochaux: "Sochaux", sochauxmontbeliard: "Sochaux", fcsochauxmontbeliard: "Sochaux",
+      usldunkerque: "Dunkerque", dunkerquefc: "Dunkerque", dunkirk: "Dunkerque", dunkerqueusl: "Dunkerque"
+    };
+
+    function cgLev(a, b) {
+      const m = a.length, n = b.length;
+      if (!m) return n; if (!n) return m;
+      let prev = Array.from({ length: n + 1 }, (_, j) => j);
+      for (let i = 1; i <= m; i++) {
+        const cur = [i];
+        for (let j = 1; j <= n; j++) {
+          cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        }
+        prev = cur;
+      }
+      return prev[n];
+    }
+
+    function cgUnifyTeamNames(rows, refByDiv) {
+      const canonFor = (name, div) => {
+        const raw = String(name || "").trim();
+        const n = cgNormTeam(raw);
+        if (!n) return raw;
+        const ref = refByDiv[div] || {};
+        if (ref[n]) return ref[n];
+        const al = CG_TEAM_ALIASES[n];
+        if (al) { const an = cgNormTeam(al); return ref[an] || al; }
+        let best = null, bestScore = 0;
+        for (const rn of Object.keys(ref)) {
+          let score = 0;
+          if (n.length >= 4 && rn.length >= 4 && (rn.includes(n) || n.includes(rn))) score = 0.9;
+          const lev = 1 - cgLev(n, rn) / Math.max(n.length, rn.length);
+          if (lev > score) score = lev;
+          if (score > bestScore) { bestScore = score; best = ref[rn]; }
+        }
+        return (best && bestScore >= 0.8) ? best : raw;
+      };
+      return (rows || []).map(r => {
+        const div = String(r.Div || r.DivCode || "").trim().toUpperCase();
+        const o = { ...r };
+        for (const [k1, k2] of [["HomeTeam", "Home"], ["AwayTeam", "Away"]]) {
+          const key = r[k1] !== undefined ? k1 : (r[k2] !== undefined ? k2 : null);
+          if (key) o[key] = canonFor(r[key], div);
+        }
+        return o;
+      });
+    }
+
+    function cgBuildRefNames(resultsRows) {
+      const ref = {};
+      for (const r of resultsRows || []) {
+        const div = String(r.Div || r.DivCode || "").trim().toUpperCase();
+        if (!div) continue;
+        for (const t of [r.HomeTeam || r.Home, r.AwayTeam || r.Away]) {
+          const raw = String(t || "").trim(), n = cgNormTeam(raw);
+          if (!raw || !n) continue;
+          const d = ref[div] || (ref[div] = {});
+          /* se il nome nei risultati è un alias italiano, il riferimento è il nome canonico */
+          const al = CG_TEAM_ALIASES[n];
+          if (al) d[cgNormTeam(al)] = al; else if (!d[n]) d[n] = raw;
+          if (al) d[n] = al;
+        }
+      }
+      return ref;
+    }
+
     function organizeMatchesIntoRounds(resultsRows, fixturesRows) {
+      {
+        const wasState = resultsRows === state.resultsRows, wasFix = fixturesRows === state.fixturesRows;
+        const ref = cgBuildRefNames(resultsRows);
+        resultsRows = cgUnifyTeamNames(resultsRows, ref);
+        fixturesRows = cgUnifyTeamNames(fixturesRows, ref);
+        if (wasState) state.resultsRows = resultsRows;
+        if (wasFix) state.fixturesRows = fixturesRows;
+      }
       /* Pulizia doppioni: risultati, fixture, e fixture già presenti tra i risultati (con risultato). */
       {
         const hasRes = (r) => r.FTHG !== undefined && r.FTHG !== "" && r.FTAG !== undefined && r.FTAG !== "";
