@@ -734,8 +734,8 @@
       SP2: ["Levante", "Elche", "Racing Santander", "Oviedo", "Huesca", "Mirandes", "Granada", "Almeria", "Sporting Gijon", "Cordoba", "Burgos", "Cadiz", "Eibar", "Malaga", "Zaragoza", "Castellon", "Deportivo", "Eldense", "Tenerife", "Cartagena"],
       D1: ["Bayern Munich", "Leverkusen", "RB Leipzig", "Dortmund", "Eintracht Frankfurt", "Stuttgart", "Freiburg", "Mainz", "Wolfsburg", "Werder Bremen", "Monchengladbach", "Hoffenheim", "Augsburg", "Union Berlin", "St. Pauli", "Heidenheim", "Holstein Kiel", "Bochum"],
       D2: ["Hamburg", "FC Koln", "Magdeburg", "Hannover", "Elversberg", "Karlsruher", "Paderborn", "Fortuna Dusseldorf", "Kaiserslautern", "Nurnberg", "Hertha Berlin", "Darmstadt", "Schalke 04", "Greuther Furth", "Eintracht Braunschweig", "Ulm", "Preussen Munster", "Jahn Regensburg"],
-      F1: ["PSG", "Monaco", "Marseille", "Lille", "Lyon", "Nice", "Lens", "Auxerre", "Strasbourg", "Toulouse", "Rennes", "Brest", "Reims", "Nantes", "Angers", "Le Havre", "Saint-Etienne", "Montpellier"],
-      F2: ["Lorient", "Paris FC", "Metz", "Dunkerque", "Annecy", "Guingamp", "Laval", "Bastia", "Grenoble", "Pau", "Amiens", "Rodez", "Clermont", "Ajaccio", "Troyes", "Red Star", "Caen", "Martigues"]
+      F1: ["Angers", "Auxerre", "Brest", "Le Havre", "Le Mans", "Lens", "Lille", "Lorient", "Lyon", "Marseille", "Monaco", "Nice", "Paris FC", "Paris SG", "Rennes", "Strasbourg", "Toulouse", "Troyes"],
+      F2: ["Annecy", "Boulogne", "Clermont", "Dijon", "Dunkerque", "Grenoble", "Guingamp", "Laval", "Metz", "Montpellier", "Nancy", "Nantes", "Pau FC", "Red Star", "Reims", "Rodez", "Sochaux", "St Etienne"]
     };
 
     const state = {
@@ -1207,6 +1207,40 @@
         if (!groupedByLeague[item.div]) groupedByLeague[item.div] = [];
         groupedByLeague[item.div].push(item);
       }
+
+      /* Sicurezza anti-mescolanza: se una partita compare in un Div diverso da quello
+         in cui giocano davvero le sue squadre (es. riga con Div sbagliato), la riassegna
+         al campionato dove le due squadre compaiono più spesso. */
+      (function fixMisplacedMatches() {
+        const teamDivCount = {};
+        for (const [d, list] of Object.entries(groupedByLeague)) {
+          for (const m of list) {
+            for (const t of [m.home, m.away]) {
+              const k = t.toLowerCase();
+              (teamDivCount[k] = teamDivCount[k] || {})[d] = (teamDivCount[k][d] || 0) + 1;
+            }
+          }
+        }
+        const bestDiv = (t) => {
+          const c = teamDivCount[t.toLowerCase()] || {};
+          return Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+        };
+        const moved = [];
+        for (const [d, list] of Object.entries(groupedByLeague)) {
+          for (let i = list.length - 1; i >= 0; i--) {
+            const m = list[i];
+            const dh = bestDiv(m.home), da = bestDiv(m.away);
+            if (dh && dh === da && dh !== d) { moved.push([dh, list.splice(i, 1)[0]]); }
+          }
+        }
+        for (const [d, m] of moved) {
+          m.div = d;
+          (groupedByLeague[d] = groupedByLeague[d] || []).push(m);
+        }
+        for (const list of Object.values(groupedByLeague)) {
+          list.sort((a, b) => (dmyToTime(a.date) ?? 0) - (dmyToTime(b.date) ?? 0));
+        }
+      })();
 
       const fallbackCycle = [["W", "D", "W", "L", "W"], ["D", "W", "L", "D", "W"], ["L", "W", "D", "W", "L"]];
       const finalRounds = {};
