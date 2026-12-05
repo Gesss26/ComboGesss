@@ -743,8 +743,11 @@
     const endOfToday = getEndOfTodayUtc();
     const table = new Map();
     const homeDiv = buildTeamHomeDiv(resultsRows, fixturesRows);
+    const normT = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const allowed = (typeof window.cgLeagueTeamSet === "function" && divTarget) ? window.cgLeagueTeamSet(divTarget) : null;
     const inLeague = (name) => {
       const k = String(name || "").trim().toLowerCase();
+      if (allowed && allowed.size && !allowed.has(normT(name))) return false;
       return !divTarget || !homeDiv[k] || homeDiv[k] === divTarget;
     };
 

@@ -752,12 +752,17 @@
        se è completata (tutte le partite hanno il risultato) passa alla successiva. */
     function pickDefaultRound(rounds) {
       if (!rounds || !rounds.length) return 1;
-      let last = -1;
-      rounds.forEach((r, i) => { if ((r.matches || []).some(m => m.ftResult)) last = i; });
-      if (last < 0) return rounds[0].roundNumber;
-      const complete = rounds[last].matches.every(m => m.ftResult);
-      const idx = complete ? Math.min(last + 1, rounds.length - 1) : last;
-      return rounds[idx].roundNumber;
+      const t = new Date(); t.setHours(0, 0, 0, 0);
+      const toD = (str) => {
+        const m = String(str || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
+      };
+      /* Giornata corrente = la prima che ha ancora almeno una partita da oggi in poi. */
+      for (const r of rounds) {
+        if ((r.matches || []).some(m => { const d = toD(m.date); return d && d >= t; })) return r.roundNumber;
+      }
+      /* Nessuna partita futura: ultima giornata disponibile. */
+      return rounds[rounds.length - 1].roundNumber;
     }
 
     function getTodayStr() {
@@ -1279,7 +1284,11 @@
           (groupedByLeague[d] = groupedByLeague[d] || []).push(m);
         }
         for (const list of Object.values(groupedByLeague)) {
-          list.sort((a, b) => (dmyToTime(a.date) ?? 0) - (dmyToTime(b.date) ?? 0));
+          const tkey = (m) => {
+            const tm = String(m.time || "").match(/^(\d{1,2}):(\d{2})/);
+            return (dmyToTime(m.date) ?? 0) + (tm ? (+tm[1] * 60 + +tm[2]) * 60000 : 0);
+          };
+          list.sort((a, b) => tkey(a) - tkey(b));
         }
       })();
 
@@ -1295,11 +1304,23 @@
           }
 
           const size = lg.matchesPerRound || 10;
-          const totalRounds = Math.max(1, Math.ceil(list.length / size));
+          /* Giornate: in ordine di data, una giornata si chiude quando ha tutte le partite
+             (es. 9 con 18 squadre) oppure quando una squadra comparirebbe due volte. */
+          const chunks = [];
+          let cur = [], curTeams = new Set();
+          for (const m of list) {
+            const hk = cgNormTeam(m.home), ak = cgNormTeam(m.away);
+            if (cur.length >= size || curTeams.has(hk) || curTeams.has(ak)) {
+              chunks.push(cur); cur = []; curTeams = new Set();
+            }
+            cur.push(m); curTeams.add(hk); curTeams.add(ak);
+          }
+          if (cur.length) chunks.push(cur);
+          const totalRounds = Math.max(1, chunks.length);
           const rounds = [];
 
           for (let r = 0; r < totalRounds; r++) {
-            const slice = list.slice(r * size, (r + 1) * size).map((m, idx) => {
+            const slice = (chunks[r] || []).map((m, idx) => {
               const histMap = teamHistoryByDiv[lg.code] || {};
               const homeFormArr = (histMap[m.home] && histMap[m.home].length)
                 ? histMap[m.home].slice(-5)
@@ -1757,6 +1778,21 @@
         window.cgCheckModule.decorate();
       }
     }
+
+    /* Squadre del campionato (usate dalla classifica): quelle delle giornate costruite;
+       se fossero più del doppio delle partite per giornata, solo quelle della giornata corrente. */
+    window.cgLeagueTeamSet = function (code) {
+      const rounds = state.roundsByLeague[code] || [];
+      const meta = getLeagueMeta(code);
+      const all = new Set();
+      rounds.forEach(r => r.matches.forEach(m => { all.add(cgNormTeam(m.home)); all.add(cgNormTeam(m.away)); }));
+      const maxTeams = (meta.matchesPerRound || 10) * 2;
+      if (all.size <= maxTeams) return all;
+      const cur = rounds.find(r => r.roundNumber === pickDefaultRound(rounds)) || rounds[rounds.length - 1];
+      const set = new Set();
+      (cur ? cur.matches : []).forEach(m => { set.add(cgNormTeam(m.home)); set.add(cgNormTeam(m.away)); });
+      return set;
+    };
 
     async function renderAll() {
       renderCountries();
