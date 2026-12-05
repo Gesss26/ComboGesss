@@ -715,10 +715,38 @@
     return result;
   };
 
+  /* Campionato "vero" di ogni squadra = quello in cui compare più spesso nei dati.
+     Evita che righe con Div vuoto/sbagliato facciano finire in classifica squadre di altri campionati. */
+  function buildTeamHomeDiv(resultsRows, fixturesRows) {
+    const count = {};
+    const add = (r) => {
+      const d = String(r.Div || r.DivCode || "").trim().toUpperCase();
+      if (!d) return;
+      for (const t of [r.HomeTeam || r.Home, r.AwayTeam || r.Away]) {
+        const k = String(t || "").trim().toLowerCase();
+        if (!k) continue;
+        const c = count[k] || (count[k] = {});
+        c[d] = (c[d] || 0) + 1;
+      }
+    };
+    (Array.isArray(resultsRows) ? resultsRows : []).forEach(add);
+    (Array.isArray(fixturesRows) ? fixturesRows : []).forEach(add);
+    const best = {};
+    for (const k of Object.keys(count)) {
+      best[k] = Object.keys(count[k]).sort((a, b) => count[k][b] - count[k][a])[0];
+    }
+    return best;
+  }
+
   function computeLeagueStandings(match, leagueCode, resultsRows, fixturesRows) {
     const divTarget = String(leagueCode || "").trim().toUpperCase();
     const endOfToday = getEndOfTodayUtc();
     const table = new Map();
+    const homeDiv = buildTeamHomeDiv(resultsRows, fixturesRows);
+    const inLeague = (name) => {
+      const k = String(name || "").trim().toLowerCase();
+      return !divTarget || !homeDiv[k] || homeDiv[k] === divTarget;
+    };
 
     const ensureTeam = (rawName) => {
       const cleanName = String(rawName || "").trim();
@@ -749,6 +777,7 @@
     for (const r of rows) {
       const div = String(r.Div || r.DivCode || "").trim().toUpperCase();
       if (divTarget && div && div !== divTarget) continue;
+      if (!inLeague(r.HomeTeam || r.Home) || !inLeague(r.AwayTeam || r.Away)) continue;
       if (!isValidCompletedResult(r)) continue;
 
       const dateTs = parseDateTimestamp(r.Date);
@@ -798,6 +827,7 @@
     for (const f of extraFixtures) {
       const div = String(f.Div || f.DivCode || "").trim().toUpperCase();
       if (divTarget && div && div !== divTarget) continue;
+      if (!inLeague(f.HomeTeam || f.Home) || !inLeague(f.AwayTeam || f.Away)) continue;
       ensureTeam(f.HomeTeam || f.Home);
       ensureTeam(f.AwayTeam || f.Away);
     }
