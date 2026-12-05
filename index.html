@@ -563,6 +563,9 @@
           <button id="openCheckBtn" type="button" onclick="toggleCheckView(true)" class="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 transition">
             ✅ Check
           </button>
+          <button id="openTopAllBtn" type="button" onclick="toggleTopAll(true)" class="px-3 py-2 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition">
+            🏆 Top 3 All
+          </button>
           <button id="reloadDataBtn" type="button" onclick="autoLoadComboGesssData(true)" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
             🔄 Aggiorna Dati
           </button>
@@ -663,6 +666,25 @@
     <div id="checkSummaryCards" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
     <div id="checkFamiliesContainer"></div>
     <div id="checkLeaguesContainer" class="space-y-3"></div>
+  </section>
+
+  <!-- Sezione Top 3 All: le 3 migliori 12+Under 4,5 per ogni campionato -->
+  <section id="topAllSection" class="hidden max-w-[1700px] w-full mx-auto px-4 py-6 flex-1 space-y-5 relative z-10">
+    <div class="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-extrabold text-white">🏆 Top 3 All — 12 + Under 4,5</h2>
+        <p id="topAllSubtitle" class="text-xs text-slate-400 mt-0.5"></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 text-xs font-semibold">
+        <span id="topAllLabelToday" class="transition">📅 Oggi</span>
+        <button id="topAllSwitch" type="button" role="switch" aria-checked="false" aria-label="Oggi / Giornata" onclick="setTopAllMode(topAllMode() === 'today' ? 'round' : 'today')" class="view-switch"></button>
+        <span id="topAllLabelRound" class="transition">🗓️ Giornata</span>
+        <button type="button" onclick="toggleTopAll(false)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          ⬅ Torna al Palinsesto
+        </button>
+      </div>
+    </div>
+    <div id="topAllContainer" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px"></div>
   </section>
 
   <script>
@@ -1886,6 +1908,7 @@
       renderCountries();
       renderLeagues();
       renderMatches();
+      if (typeof window.cgTopAllIsOpen === "function" && window.cgTopAllIsOpen()) window.renderTopAll();
       if (window.cgCheckModule && typeof window.cgCheckModule.onRender === "function") {
         await window.cgCheckModule.onRender();
       }
@@ -2411,6 +2434,139 @@
       `;
       layer.appendChild(hex);
     })();
+  </script>
+
+  <script>
+  /* ===== Top 3 All: per ogni campionato le 3 partite con 12+Under 4,5 più alta ===== */
+  (function () {
+    var topAll = { open: false, mode: "today" };
+    var LABEL = "12+Under4,5";
+    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+    function pctOf(arr) {
+      var it = (arr || []).find(function (x) { return String(x.label || "").replace(/\s+/g, "") === LABEL; });
+      var v = it ? Number(it.pct) : NaN;
+      return isFinite(v) ? v : null;
+    }
+    function fmt(v) { return v == null ? "—" : v.toFixed(1).replace(".", ",") + "%"; }
+    function color(v) { return v >= 75 ? "#34d399" : v >= 65 ? "#a3e635" : v >= 55 ? "#fbbf24" : "#f87171"; }
+
+    function updateUI() {
+      var sw = document.getElementById("topAllSwitch");
+      if (!sw) return;
+      var round = topAll.mode === "round";
+      sw.setAttribute("aria-checked", round ? "true" : "false");
+      var lt = document.getElementById("topAllLabelToday"), lr = document.getElementById("topAllLabelRound");
+      if (lt) lt.className = "transition " + (round ? "text-slate-500" : "text-cyan-300");
+      if (lr) lr.className = "transition " + (round ? "text-cyan-300" : "text-slate-500");
+    }
+
+    function render() {
+      var root = document.getElementById("topAllContainer");
+      if (!root) return;
+      updateUI();
+      var today = getTodayStr();
+      var divs = {};
+      [].concat(state.resultsRows || [], state.fixturesRows || []).forEach(function (r) {
+        var d = String(r.Div || r.DivCode || "").trim().toUpperCase();
+        if (d) divs[d] = 1;
+      });
+      var html = "", shown = 0, total = 0;
+      NATIONS.forEach(function (n) {
+        n.leagues.forEach(function (lg) {
+          if (!divs[lg.code]) return;
+          var rounds = state.roundsByLeague[lg.code] || [];
+          var pool = [], roundLabel = "";
+          if (topAll.mode === "today") {
+            rounds.forEach(function (r) { r.matches.forEach(function (m) { if (m.date === today) pool.push(m); }); });
+          } else {
+            var cur = rounds.find(function (r) { return r.roundNumber === pickDefaultRound(rounds); });
+            if (cur) { pool = cur.matches.slice(); roundLabel = cur.label; }
+          }
+          pool = pool.filter(function (m) { return !m.ftResult && !isPastDate(m.date); });
+          var scored = pool.map(function (m) {
+            var p = window.computeMatchTopPicks(m, lg.code, state.resultsRows);
+            var re = pctOf(p.real), dx = pctOf(p.dixon);
+            var vals = [re, dx].filter(function (v) { return v != null; });
+            if (!vals.length) return null;
+            return { m: m, re: re, dx: dx, best: Math.max.apply(null, vals) };
+          }).filter(Boolean).sort(function (a, b) { return b.best - a.best || matchSortKey(a.m) - matchSortKey(b.m); });
+          if (!scored.length) return;
+          shown++; total += Math.min(3, scored.length);
+          var medals = ["🥇", "🥈", "🥉"];
+          html += '<div class="glass-card rounded-2xl p-3.5" style="display:flex;flex-direction:column;gap:8px">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:800;color:#fff;font-size:14px">'
+            + '<span style="display:flex;align-items:center;gap:6px">' + renderFlagBadge(n, "w-5 h-3.5") + '<span>' + esc(lg.name) + '</span></span>'
+            + '<span style="font-size:10px;font-weight:600;color:#94a3b8">' + esc(roundLabel || n.name) + '</span></div>'
+            + scored.slice(0, 3).map(function (x, i) {
+              var m = x.m, when = [m.date, m.time].filter(Boolean).join(" • ");
+              return '<div role="button" tabindex="0" onclick="cgTopAllOpenMatch(\'' + lg.code + '\',\'' + esc(m.id) + '\')" '
+                + 'onkeydown="if(event.key===\'Enter\'){cgTopAllOpenMatch(\'' + lg.code + '\',\'' + esc(m.id) + '\')}" '
+                + 'style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:rgba(2,8,23,.6);border:1px solid rgba(100,116,139,.35)">'
+                + '<span style="font-size:18px">' + medals[i] + '</span>'
+                + '<span style="flex:1;min-width:0">'
+                + '<span style="display:block;font-size:13px;font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.home) + ' <span style="color:#64748b;font-weight:400">vs</span> ' + esc(m.away) + '</span>'
+                + '<span style="display:block;font-size:10px;color:#94a3b8">' + esc(when || "—") + ' • Reali ' + fmt(x.re) + ' • Dixon-Cole ' + fmt(x.dx) + '</span>'
+                + '</span>'
+                + '<span style="text-align:right"><span style="display:block;font-size:17px;font-weight:800;color:' + color(x.best) + '">' + fmt(x.best) + '</span>'
+                + '<span style="display:block;font-size:9px;color:#94a3b8">12+Under 4,5</span></span></div>';
+            }).join("")
+            + '</div>';
+        });
+      });
+      var sub = document.getElementById("topAllSubtitle");
+      if (sub) sub.textContent = (topAll.mode === "today" ? "Partite di oggi (" + today + ")" : "Giornata corrente di ogni campionato")
+        + " • " + shown + " campionati • " + total + " partite • solo partite non ancora giocate • ordinate per % più alta tra Reali e Dixon-Cole";
+      root.innerHTML = html || '<div class="glass-card rounded-xl p-6 text-center text-sm text-slate-400" style="grid-column:1/-1">'
+        + (topAll.mode === "today" ? "Oggi non ci sono partite da giocare nei campionati caricati." : "Nessuna partita da giocare nella giornata corrente.") + '</div>';
+    }
+
+    window.topAllMode = function () { return topAll.mode; };
+    window.setTopAllMode = function (mode) { topAll.mode = mode === "round" ? "round" : "today"; render(); };
+    window.renderTopAll = render;
+    window.toggleTopAll = function (open) {
+      topAll.open = typeof open === "boolean" ? open : !topAll.open;
+      var mainEl = document.querySelector("main"), el = document.getElementById("topAllSection");
+      if (topAll.open && typeof window.toggleCheckView === "function") window.toggleCheckView(false);
+      if (mainEl) mainEl.classList.toggle("hidden", topAll.open);
+      if (el) el.classList.toggle("hidden", !topAll.open);
+      if (topAll.open) { render(); window.scrollTo(0, 0); }
+    };
+    window.cgTopAllIsOpen = function () { return topAll.open; };
+
+    /* Se si apre Check mentre Top 3 All è aperta, chiudo Top 3 All */
+    var origCheck = window.toggleCheckView;
+    if (typeof origCheck === "function") {
+      window.toggleCheckView = function (open) {
+        if (open !== false && topAll.open) {
+          topAll.open = false;
+          var el = document.getElementById("topAllSection");
+          if (el) el.classList.add("hidden");
+        }
+        return origCheck.apply(this, arguments);
+      };
+    }
+
+    /* Apre la scheda statistiche di una partita di qualunque campionato */
+    window.cgTopAllOpenMatch = function (code, id) {
+      var meta = getLeagueMeta(code), rounds = state.roundsByLeague[code] || [], m = null, rd = null;
+      for (var i = 0; i < rounds.length && !m; i++) {
+        var hit = rounds[i].matches.find(function (x) { return x.id === id; });
+        if (hit) { m = hit; rd = rounds[i]; }
+      }
+      if (!m || typeof window.openMatchStatsScreen !== "function") return;
+      window.openMatchStatsScreen({
+        match: m,
+        roundNumber: rd.roundNumber,
+        roundLabel: rd.label,
+        leagueCode: meta.code,
+        leagueName: meta.name,
+        countryName: meta.country,
+        flagHtml: renderFlagBadge(meta.nation, "w-5 h-3.5"),
+        resultsRows: state.resultsRows,
+        fixturesRows: state.fixturesRows
+      });
+    };
+  })();
   </script>
 
   <script src="./meteo.js"></script>
