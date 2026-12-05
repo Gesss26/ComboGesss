@@ -563,9 +563,6 @@
           <button id="openCheckBtn" type="button" onclick="toggleCheckView(true)" class="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 transition">
             ✅ Check
           </button>
-          <button id="openTopAllBtn" type="button" onclick="toggleTopAll(true)" class="px-3 py-2 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition">
-            🏆 Top 3 All
-          </button>
           <button id="reloadDataBtn" type="button" onclick="autoLoadComboGesssData(true)" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
             🔄 Aggiorna Dati
           </button>
@@ -679,8 +676,8 @@
         <span id="topAllLabelToday" class="transition">📅 Oggi</span>
         <button id="topAllSwitch" type="button" role="switch" aria-checked="false" aria-label="Oggi / Giornata" onclick="setTopAllMode(topAllMode() === 'today' ? 'round' : 'today')" class="view-switch"></button>
         <span id="topAllLabelRound" class="transition">🗓️ Giornata</span>
-        <button type="button" onclick="toggleTopAll(false)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
-          ⬅ Torna al Palinsesto
+        <button type="button" onclick="window.cgGoHome && window.cgGoHome()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          🏠 Torna alla Home
         </button>
       </div>
     </div>

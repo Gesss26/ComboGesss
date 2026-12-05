@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const VIEWS = ["home", "palinsesto", "conto", "impostazioni"];
+  const VIEWS = ["home", "palinsesto", "conto", "impostazioni", "top3"];
   const SKEY = "combogesss_settings";
   const KEYS = ["combogesss_conto", "combogesss_schedine", "combogesss_schedina_defaults", SKEY];
   let current = "home";
@@ -18,7 +18,7 @@
 
   const css = document.createElement("style");
   css.textContent = `
-    body:not(.cg-v-palinsesto) > header, body:not(.cg-v-palinsesto) > main { display: none !important; }
+    body:not(.cg-v-palinsesto) > header, body:not(.cg-v-palinsesto) > main, body:not(.cg-v-palinsesto) > #checkSection { display: none !important; }
     .cg-page { display: none; position: relative; z-index: 2; width: 100%; min-height: 100vh; padding: 16px; box-sizing: border-box; color: #e6f4ff; font-family: "Exo 2", system-ui, sans-serif; }
     body.cg-v-home #cg-home, body.cg-v-conto #cg-conto, body.cg-v-impostazioni #cg-imp { display: block; }
     .cg-wrap { max-width: 880px; margin: 0 auto; }
@@ -26,7 +26,12 @@
     .cg-hero h1 { font-family: Orbitron, sans-serif; font-size:calc(28px * var(--cg-fs,1)); letter-spacing: .08em; margin: 6px 0 2px; text-shadow: 0 0 14px rgba(34,211,238,.55); }
     .cg-hero p { margin: 0; color: #86b3d8; font-size:calc(13px * var(--cg-fs,1)); }
     #cg-h-status { margin-top: 8px; font-size:calc(11px * var(--cg-fs,1)); color: #67e8f9; min-height: 14px; }
-    .cg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+    .cg-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
+    .cg-grid .cg-tile { grid-column: span 3; }
+    .cg-grid .cg-tile[data-go="top3"] { grid-column: 2 / span 4; min-height: 150px; align-items: center; text-align: center; justify-content: center; }
+    .cg-grid .cg-tile[data-go="top3"] .cg-ico { margin-bottom: 4px; }
+    body:not(.cg-v-top3) #topAllSection { display: none !important; }
+    #topAllSection { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
     .cg-tile { --c: #22d3ee; position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 4px; min-height: 160px; padding: 16px; text-align: left; cursor: pointer; color: #e6f4ff; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: linear-gradient(160deg, color-mix(in srgb, var(--c) 18%, #061634), #031b30 75%); box-shadow: 0 0 22px color-mix(in srgb, var(--c) 18%, transparent); transition: transform .15s, box-shadow .15s; font-family: inherit; }
     .cg-tile:hover { transform: translateY(-3px); box-shadow: 0 0 30px color-mix(in srgb, var(--c) 40%, transparent); }
     .cg-ico { font-size:calc(38px * var(--cg-fs,1)); line-height: 1; margin-bottom: auto; filter: drop-shadow(0 0 8px var(--c)); }
@@ -51,24 +56,51 @@
     .cg-lock-err { color: #f87171; font-size: 12px; min-height: 18px; margin-bottom: 8px; }
     body.cg-reduce *, body.cg-reduce *::before, body.cg-reduce *::after { animation: none !important; transition: none !important; }
     body.cg-reduce #techBgLayer { display: none; }
+    #cg-nav-home { position: fixed; z-index: 80; left: calc(env(safe-area-inset-left, 0px) + 12px); top: calc(env(safe-area-inset-top, 0px) + 12px); display: none; align-items: center; gap: 8px; min-height: 42px; padding: 8px 14px; border-radius: 12px; font-weight: 800; font-size: calc(13px * var(--cg-fs,1)); font-family: inherit; color: #fff; cursor: pointer; background: rgba(8,145,178,.92); border: 1px solid rgba(165,243,252,.35); box-shadow: 0 8px 24px rgba(2,12,30,.6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); touch-action: manipulation; }
+    #cg-nav-home.cg-show { display: inline-flex; }
+    #cg-conto.cg-page, #cg-imp.cg-page { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
+    #sk-overlay { padding-top: calc(env(safe-area-inset-top, 0px) + 66px) !important; }
+    body.cg-v-palinsesto > header > div { padding-left: 124px; }
     @media (max-width: 520px) { .cg-tile { min-height: 140px; padding: 13px; } .cg-hero h1 { font-size:calc(22px * var(--cg-fs,1)); } }
   `;
   document.head.appendChild(css);
 
   const TILES = [
-    { go: "conto", ico: "💰", t: "Conto", c: "#34d399", sid: "cg-s-conto" },
+    { go: "impostazioni", ico: "⚙️", t: "Impostazioni", c: "#a78bfa", sid: "cg-s-imp" },
     { go: "palinsesto", ico: "📅", t: "Palinsesto", c: "#22d3ee", sid: "cg-s-pal" },
+    { go: "top3", ico: "🏆", t: "Top 3 All", c: "#f59e0b", sid: "cg-s-top" },
     { go: "schedina", ico: "🎟️", t: "Schedina", c: "#fbbf24", sid: "cg-s-sch" },
-    { go: "impostazioni", ico: "⚙️", t: "Impostazioni", c: "#a78bfa", sid: "cg-s-imp" }
+    { go: "conto", ico: "💰", t: "Conto", c: "#34d399", sid: "cg-s-conto" }
   ];
 
   function build() {
     const mk = (id, html) => { const d = document.createElement("section"); d.id = id; d.className = "cg-page"; d.innerHTML = html; document.body.appendChild(d); return d; };
     mk("cg-home", `<div class="cg-wrap"><div class="cg-hero"><div style="font-size:calc(44px * var(--cg-fs,1))">⚽</div><h1>ComboGesss</h1><p>Statistiche calcio europee 2026/27</p><div id="cg-h-status"></div></div><div class="cg-grid">${TILES.map(x => `<button class="cg-tile" style="--c:${x.c}" data-go="${x.go}"><span class="cg-ico">${x.ico}</span><span class="cg-t">${x.t}</span><span class="cg-s" id="${x.sid}">…</span></button>`).join("")}</div><div class="cg-foot" id="cg-h-foot"></div></div>`);
-    mk("cg-conto", `<div class="cg-wrap"><div class="cg-bar"><button class="cg-btn" data-go="home">← Home</button><h2>💰 Conto</h2><button id="cg-lock-now" class="cg-btn" style="margin-left:auto;display:none" type="button">🔒 Blocca</button></div><div id="cg-conto-body"></div></div>`);
-    mk("cg-imp", `<div class="cg-wrap"><div class="cg-bar"><button class="cg-btn" data-go="home">← Home</button><h2>⚙️ Impostazioni</h2></div><div id="cg-imp-body"></div></div>`);
+    mk("cg-conto", `<div class="cg-wrap"><div class="cg-bar"><h2>💰 Conto</h2><button id="cg-lock-now" class="cg-btn" style="margin-left:auto;display:none" type="button">🔒 Blocca</button></div><div id="cg-conto-body"></div></div>`);
+    mk("cg-imp", `<div class="cg-wrap"><div class="cg-bar"><h2>⚙️ Impostazioni</h2></div><div id="cg-imp-body"></div></div>`);
     document.addEventListener("click", ev => { const t = ev.target.closest("[data-go]"); if (t) nav(t.dataset.go); });
     $("#cg-lock-now").addEventListener("click", () => { contoUnlocked = false; renderContoProtected(); });
+
+    const nb = document.createElement("button");
+    nb.id = "cg-nav-home"; nb.type = "button"; nb.setAttribute("aria-label", "Torna alla Home");
+    nb.innerHTML = "<span>🏠</span><span>Home</span>";
+    nb.addEventListener("click", goHome);
+    document.body.appendChild(nb);
+  }
+
+  function statsOpen() { const o = document.getElementById("combogesssMatchStatsOverlay"); return !!o && !o.classList.contains("hidden"); }
+  function schedinaOpen() { return !!document.getElementById("sk-overlay"); }
+  function updateNav() {
+    const b = document.getElementById("cg-nav-home");
+    if (!b) return;
+    // visibile nelle schermate Conto / Palinsesto / Impostazioni / Schedina; nelle Statistiche c'è "Torna indietro"
+    b.classList.toggle("cg-show", (current !== "home" || schedinaOpen()) && !statsOpen());
+  }
+  function goHome() {
+    try { if (window.CGSchedina && schedinaOpen()) window.CGSchedina.close(); } catch (_) {}
+    try { if (statsOpen() && window.closeMatchStatsScreen) window.closeMatchStatsScreen(); } catch (_) {}
+    if (current === "home") { go("home"); updateNav(); window.scrollTo(0, 0); return; }
+    nav("home");
   }
 
   function renderContoProtected() {
@@ -109,15 +141,18 @@
   function go(v) {
     if (v === "schedina") { if (window.CGSchedina) window.CGSchedina.open(); return; }
     if (!VIEWS.includes(v)) v = "home";
+    try { if (v !== "top3" && window.cgTopAllIsOpen && window.cgTopAllIsOpen()) window.toggleTopAll(false); } catch (_) {}
     VIEWS.forEach(x => document.body.classList.remove("cg-v-" + x));
     document.body.classList.add("cg-v-" + v);
     current = v;
+    if (v === "top3") { try { window.toggleTopAll(true); } catch (_) {} }
     if (v === "home") refreshHome();
-    else if (v === "palinsesto") mountHeaderButton();
     else if (v === "conto") renderContoProtected();
     else if (v === "impostazioni") renderSettings();
     window.scrollTo(0, 0);
+    updateNav();
   }
+  window.cgGoHome = goHome;
   function nav(v) { if (v === "schedina") return go(v); if (location.hash === "#" + v) go(v); else location.hash = "#" + v; }
 
   function todayStr() {
@@ -146,6 +181,7 @@
     const d = window.CGSchedina ? window.CGSchedina.getDefaults() : { target: 3 };
     set("cg-s-sch", `Genera a quota ${d.target} · ${savedCount()} salvate`);
     set("cg-s-imp", "Preferenze, sicurezza e dati");
+    set("cg-s-top", "Le 3 migliori 12+Under 4,5 per campionato");
     const st = document.getElementById("dataStatusText"); set("cg-h-status", st ? st.textContent.trim().slice(0, 90) : "");
     const v = document.getElementById("appVersion"); set("cg-h-foot", v ? v.textContent : "");
   }
@@ -265,15 +301,6 @@
     }
   }
 
-  function mountHeaderButton() {
-    if (document.getElementById("cg-home-btn")) return;
-    const b = document.createElement("button");
-    b.id = "cg-home-btn"; b.type = "button"; b.className = "cg-btn"; b.dataset.go = "home";
-    b.textContent = "🏠 Home";
-    b.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:50;box-shadow:0 0 14px rgba(34,211,238,.3)";
-    document.body.appendChild(b);
-  }
-
   function init() {
     build();
     applyGeneral();
@@ -281,9 +308,10 @@
     imp.addEventListener("click", onSettingsClick);
     imp.addEventListener("change", onSettingsChange);
     window.addEventListener("hashchange", () => go(location.hash.replace("#", "")));
-    const h = location.hash.replace("#", "");
-    go(VIEWS.includes(h) ? h : (loadSet().startView || "home"));
-    setInterval(() => { if (current === "home") refreshHome(); }, 2000);
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+    const sv = loadSet().startView;
+    go(VIEWS.includes(sv) ? sv : "home");
+    setInterval(() => { if (current === "home") refreshHome(); updateNav(); }, 300);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
