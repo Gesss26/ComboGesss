@@ -874,7 +874,7 @@
     conf:  { label: "Conference League",       rgb: "20,184,166" },
     promo: { label: "Promozione",              rgb: "16,185,129" },
     po:    { label: "Playoff",                 rgb: "167,139,250" },
-    pout:  { label: "Playout / spareggio",     rgb: "245,158,11" },
+    pout:  { label: "Playout / spareggio",     rgb: "236,72,153" },
     rel:   { label: "Retrocessione",           rgb: "239,68,68" }
   };
   const LEAGUE_ZONES = {

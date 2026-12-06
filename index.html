@@ -348,23 +348,32 @@
       box-shadow: inset 0 0 14px rgba(34, 211, 238, 0.10);
     }
 
+    /* Sfondo match card: futura = nero, oggi = verde, giocata = grigio scuro */
+    .match-future {
+      background: linear-gradient(180deg, #0a0a0a 0%, #000000 100%) !important;
+      border-color: rgba(100, 116, 139, 0.45) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+    .match-future:hover {
+      background: linear-gradient(180deg, #161616 0%, #050505 100%) !important;
+    }
     .today-match {
-      background: linear-gradient(180deg, rgba(165, 243, 252, 0.22) 0%, rgba(103, 232, 249, 0.10) 100%) !important;
-      border-color: rgba(165, 243, 252, 0.45) !important;
-      box-shadow: inset 0 0 22px rgba(165, 243, 252, 0.08), 0 0 18px rgba(103, 232, 249, 0.16);
+      background: linear-gradient(180deg, #15803d 0%, #166534 100%) !important;
+      border-color: rgba(74, 222, 128, 0.70) !important;
+      box-shadow: inset 0 1px 0 rgba(187, 247, 208, 0.15), 0 0 18px rgba(34, 197, 94, 0.25);
     }
     .today-match:hover {
-      background: linear-gradient(180deg, rgba(165, 243, 252, 0.30) 0%, rgba(103, 232, 249, 0.16) 100%) !important;
+      background: linear-gradient(180deg, #16a34a 0%, #15803d 100%) !important;
     }
 
     .match-played {
-      background: linear-gradient(180deg, #5b6677 0%, #475264 100%) !important;
-      border-color: rgba(203, 213, 225, 0.55) !important;
-      box-shadow: inset 0 1px 0 rgba(226, 232, 240, 0.12), 0 0 18px rgba(100, 116, 139, 0.30);
+      background: linear-gradient(180deg, #374151 0%, #1f2937 100%) !important;
+      border-color: rgba(148, 163, 184, 0.45) !important;
+      box-shadow: inset 0 1px 0 rgba(226, 232, 240, 0.08);
     }
     .match-played:hover {
-      background: linear-gradient(180deg, #667286 0%, #536076 100%) !important;
-      border-color: rgba(226, 232, 240, 0.70) !important;
+      background: linear-gradient(180deg, #424d5f 0%, #273244 100%) !important;
+      border-color: rgba(203, 213, 225, 0.60) !important;
     }
     .match-result-badge {
       display: inline-flex;
@@ -680,6 +689,16 @@
           🏠 Torna alla Home
         </button>
       </div>
+    </div>
+    <div class="glass-card rounded-2xl p-4 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs font-bold text-white">🎯 Giocate <span id="topAllSelCount" class="text-slate-400 font-semibold"></span></div>
+        <div class="flex gap-2">
+          <button type="button" onclick="topAllSelectAll(true)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Tutte</button>
+          <button type="button" onclick="topAllSelectAll(false)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Nessuna</button>
+        </div>
+      </div>
+      <div id="topAllFilters" style="max-height:230px;overflow-y:auto;display:flex;flex-direction:column;gap:8px"></div>
     </div>
     <div id="topAllContainer" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px"></div>
   </section>
@@ -1763,7 +1782,7 @@
             role="button"
             tabindex="0"
             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMatchStats('${m.id}');}"
-            class="glass-card rounded-xl p-3.5 hover:border-cyan-400/50 hover:bg-slate-900/80 transition cursor-pointer ${isPlayed ? "match-played" : ""} ${!isPlayed && isToday ? "today-match" : ""}"
+            class="glass-card rounded-xl p-3.5 hover:border-cyan-400/50 hover:bg-slate-900/80 transition cursor-pointer ${isPlayed ? "match-played" : (isToday ? "today-match" : "match-future")}"
           >
             <div class="flex flex-col gap-3">
               ${renderWeatherSlot(m)}
@@ -2437,13 +2456,11 @@
   /* ===== Top 3 All: per ogni campionato le 3 partite con 12+Under 4,5 più alta ===== */
   (function () {
     var topAll = { open: false, mode: "today" };
-    var LABEL = "12+Under4,5";
-    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-    function pctOf(arr) {
-      var it = (arr || []).find(function (x) { return String(x.label || "").replace(/\s+/g, "") === LABEL; });
-      var v = it ? Number(it.pct) : NaN;
-      return isFinite(v) ? v : null;
-    }
+    var DEFAULT_KEY = "Combo DC+Under|12+Under4,5";
+    var sel = {}; sel[DEFAULT_KEY] = true;
+    var chipKeys = [];
+    function norm(s) { return String(s || "").replace(/\s+/g, ""); }
+    function keyOf(it) { return it.family + "|" + norm(it.label); }
     function fmt(v) { return v == null ? "—" : v.toFixed(1).replace(".", ",") + "%"; }
     function color(v) { return v >= 75 ? "#34d399" : v >= 65 ? "#a3e635" : v >= 55 ? "#fbbf24" : "#f87171"; }
 
@@ -2457,6 +2474,37 @@
       if (lr) lr.className = "transition " + (round ? "text-cyan-300" : "text-slate-500");
     }
 
+    function renderChips(chips) {
+      var el = document.getElementById("topAllFilters");
+      if (!el) return;
+      var fams = {}, order = [];
+      Object.keys(chips).forEach(function (k) {
+        var f = chips[k].family;
+        if (!fams[f]) { fams[f] = []; order.push(f); }
+        fams[f].push(k);
+      });
+      chipKeys = Object.keys(chips);
+      el.innerHTML = order.map(function (f) {
+        return '<div><div style="font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;margin-bottom:4px">' + esc(f) + '</div>'
+          + '<div style="display:flex;flex-wrap:wrap;gap:6px">'
+          + fams[f].map(function (k) {
+            var on = !!sel[k];
+            var st = on
+              ? "background:rgba(250,204,21,.22);color:#facc15;border:1px solid rgba(250,204,21,.8)"
+              : "background:rgba(71,85,105,.35);color:#94a3b8;border:1px solid rgba(100,116,139,.45)";
+            return '<button type="button" data-k="' + esc(k) + '" onclick="topAllToggle(this.dataset.k)" aria-pressed="' + on + '" style="' + st + ';padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer">' + esc(chips[k].label) + '</button>';
+          }).join("") + '</div></div>';
+      }).join("");
+      var cnt = document.getElementById("topAllSelCount");
+      if (cnt) cnt.textContent = "(" + Object.keys(sel).length + " selezionate su " + chipKeys.length + ")";
+    }
+    window.topAllToggle = function (k) { if (sel[k]) delete sel[k]; else sel[k] = true; render(); };
+    window.topAllSelectAll = function (on) {
+      sel = {};
+      if (on) chipKeys.forEach(function (k) { sel[k] = true; });
+      render();
+    };
+
     function render() {
       var root = document.getElementById("topAllContainer");
       if (!root) return;
@@ -2467,7 +2515,7 @@
         var d = String(r.Div || r.DivCode || "").trim().toUpperCase();
         if (d) divs[d] = 1;
       });
-      var html = "", shown = 0, total = 0;
+      var html = "", shown = 0, total = 0, chips = {};
       NATIONS.forEach(function (n) {
         n.leagues.forEach(function (lg) {
           if (!divs[lg.code]) return;
@@ -2481,11 +2529,22 @@
           }
           pool = pool.filter(function (m) { return !m.ftResult && !isPastDate(m.date); });
           var scored = pool.map(function (m) {
-            var p = window.computeMatchTopPicks(m, lg.code, state.resultsRows);
-            var re = pctOf(p.real), dx = pctOf(p.dixon);
-            var vals = [re, dx].filter(function (v) { return v != null; });
-            if (!vals.length) return null;
-            return { m: m, re: re, dx: dx, best: Math.max.apply(null, vals) };
+            var c = window.computeMatchCandidates(m, lg.code, state.resultsRows);
+            var best = null, byKey = {};
+            ["real", "dixon"].forEach(function (src) {
+              (c[src] || []).forEach(function (it) {
+                var k = keyOf(it);
+                if (!chips[k]) chips[k] = { label: it.label, family: it.family };
+                if (!sel[k]) return;
+                byKey[k] = byKey[k] || { label: it.label, re: null, dx: null };
+                byKey[k][src === "real" ? "re" : "dx"] = Number(it.pct);
+                var v = Number(it.pct);
+                if (isFinite(v) && (!best || v > best.v)) best = { v: v, k: k };
+              });
+            });
+            if (!best) return null;
+            var w = byKey[best.k];
+            return { m: m, re: w.re, dx: w.dx, best: best.v, label: w.label };
           }).filter(Boolean).sort(function (a, b) { return b.best - a.best || matchSortKey(a.m) - matchSortKey(b.m); });
           if (!scored.length) return;
           shown++; total += Math.min(3, scored.length);
@@ -2505,16 +2564,17 @@
                 + '<span style="display:block;font-size:10px;color:#94a3b8">' + esc(when || "—") + ' • Reali ' + fmt(x.re) + ' • Dixon-Cole ' + fmt(x.dx) + '</span>'
                 + '</span>'
                 + '<span style="text-align:right"><span style="display:block;font-size:17px;font-weight:800;color:' + color(x.best) + '">' + fmt(x.best) + '</span>'
-                + '<span style="display:block;font-size:9px;color:#94a3b8">12+Under 4,5</span></span></div>';
+                + '<span style="display:block;font-size:9px;color:#fbbf24;font-weight:700">' + esc(x.label) + '</span></span></div>';
             }).join("")
             + '</div>';
         });
       });
+      renderChips(chips);
       var sub = document.getElementById("topAllSubtitle");
       if (sub) sub.textContent = (topAll.mode === "today" ? "Partite di oggi (" + today + ")" : "Giornata corrente di ogni campionato")
         + " • " + shown + " campionati • " + total + " partite • solo partite non ancora giocate • ordinate per % più alta tra Reali e Dixon-Cole";
       root.innerHTML = html || '<div class="glass-card rounded-xl p-6 text-center text-sm text-slate-400" style="grid-column:1/-1">'
-        + (topAll.mode === "today" ? "Oggi non ci sono partite da giocare nei campionati caricati." : "Nessuna partita da giocare nella giornata corrente.") + '</div>';
+        + (topAll.mode === "today" ? (Object.keys(sel).length ? "Oggi non ci sono partite da giocare nei campionati caricati." : "Seleziona almeno una giocata.") : (Object.keys(sel).length ? "Nessuna partita da giocare nella giornata corrente." : "Seleziona almeno una giocata.")) + '</div>';
     }
 
     window.topAllMode = function () { return topAll.mode; };
