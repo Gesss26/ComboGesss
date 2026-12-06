@@ -2459,6 +2459,7 @@
     var DEFAULT_KEY = "Combo DC+Under|12+Under4,5";
     var sel = {}; sel[DEFAULT_KEY] = true;
     var chipKeys = [];
+    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
     function norm(s) { return String(s || "").replace(/\s+/g, ""); }
     function keyOf(it) { return it.family + "|" + norm(it.label); }
     function fmt(v) { return v == null ? "—" : v.toFixed(1).replace(".", ",") + "%"; }
