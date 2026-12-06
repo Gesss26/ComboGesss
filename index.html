@@ -358,13 +358,17 @@
       background: linear-gradient(180deg, #161616 0%, #050505 100%) !important;
     }
     .today-match {
-      background: linear-gradient(180deg, #15803d 0%, #166534 100%) !important;
-      border-color: rgba(74, 222, 128, 0.70) !important;
-      box-shadow: inset 0 1px 0 rgba(187, 247, 208, 0.15), 0 0 18px rgba(34, 197, 94, 0.25);
+      background: linear-gradient(180deg, #bbf7d0 0%, #86efac 100%) !important;
+      border-color: rgba(34, 197, 94, 0.85) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 18px rgba(74, 222, 128, 0.35);
     }
     .today-match:hover {
-      background: linear-gradient(180deg, #16a34a 0%, #15803d 100%) !important;
+      background: linear-gradient(180deg, #d1fae5 0%, #a7f3d0 100%) !important;
     }
+    /* testo scuro per leggibilità sul verde chiaro */
+    .today-match .text-white,
+    .today-match [class*="text-slate-"],
+    .today-match .text-slate-500 { color: #052e16 !important; }
 
     .match-played {
       background: linear-gradient(180deg, #374151 0%, #1f2937 100%) !important;
@@ -698,7 +702,7 @@
           <button type="button" onclick="topAllSelectAll(false)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Nessuna</button>
         </div>
       </div>
-      <div id="topAllFilters" style="max-height:230px;overflow-y:auto;display:flex;flex-direction:column;gap:8px"></div>
+      <div id="topAllFilters" style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 18px"></div>
     </div>
     <div id="topAllContainer" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px"></div>
   </section>
@@ -2486,14 +2490,14 @@
       });
       chipKeys = Object.keys(chips);
       el.innerHTML = order.map(function (f) {
-        return '<div><div style="font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;margin-bottom:4px">' + esc(f) + '</div>'
-          + '<div style="display:flex;flex-wrap:wrap;gap:6px">'
+        return '<div style="flex:0 1 auto;max-width:100%"><div style="font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;margin-bottom:3px">' + esc(f) + '</div>'
+          + '<div style="display:flex;flex-wrap:wrap;gap:4px">'
           + fams[f].map(function (k) {
             var on = !!sel[k];
             var st = on
               ? "background:rgba(250,204,21,.22);color:#facc15;border:1px solid rgba(250,204,21,.8)"
               : "background:rgba(71,85,105,.35);color:#94a3b8;border:1px solid rgba(100,116,139,.45)";
-            return '<button type="button" data-k="' + esc(k) + '" onclick="topAllToggle(this.dataset.k)" aria-pressed="' + on + '" style="' + st + ';padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer">' + esc(chips[k].label) + '</button>';
+            return '<button type="button" data-k="' + esc(k) + '" onclick="topAllToggle(this.dataset.k)" aria-pressed="' + on + '" style="' + st + ';padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;cursor:pointer;line-height:1.35">' + esc(chips[k].label) + '</button>';
           }).join("") + '</div></div>';
       }).join("");
       var cnt = document.getElementById("topAllSelCount");
