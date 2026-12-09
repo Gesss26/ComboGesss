@@ -31,11 +31,12 @@
     for (const e of a) {
       if (e.type !== "schedina" || e.result !== "open" || !e.legs || !e.legs.length) continue;
       const s = window.CGSchedina.settle(e.legs);
-      if (s === "won") { e.result = "won"; e.payout = r2(e.amount * (e.odd || 0)); e.auto = true; ch = true; }
+      if (s === "won") { e.result = "won"; e.payout = winOf(e) || 0; e.auto = true; ch = true; }
       else if (s === "lost") { e.result = "lost"; e.payout = 0; e.auto = true; ch = true; }
     }
     return ch;
   }
+  const winOf = e => e.win > 0 ? r2(e.win) : (e.odd > 0 ? r2(e.amount * e.odd) : null); // totale vincita (incasso se la schedina viene presa)
   const sortKey = e => e.y * 10000 + e.m * 100 + e.d;
   function computed(a) {
     const s = a.slice().sort((p, q) => sortKey(p) - sortKey(q) || p.t - q.t);
@@ -153,7 +154,8 @@
       chip = `<span class="ct-chip" style="--c:${c}">${e.result === "won" ? "PRESA" : e.result === "lost" ? "PERSA" : "IN CORSO"}</span>`;
       const prof = e.result === "won" ? e.payout - e.amount : e.result === "lost" ? -e.amount : null;
       main = prof === null ? `<span style="color:${c}">${fmt(e.amount)}</span>` : `<span style="color:${c}">${fmt(prof, true)}</span>`;
-      sub = `puntata ${fmt(e.amount)}${e.odd ? " @" + Number(e.odd).toFixed(2) : ""}${e.result === "won" ? " → incasso " + fmt(e.payout) : ""}${e.auto ? " · esito automatico" : ""}`;
+      const wv = winOf(e);
+      sub = `puntata ${fmt(e.amount)}${wv ? " · totale vincita " + fmt(wv) : ""}${e.result === "won" && e.payout !== wv ? " → incasso " + fmt(e.payout) : ""}${e.auto ? " · esito automatico" : ""}`;
     }
     const legs = (e.legs && e.legs.length) ? `<details class="ct-det"><summary>${e.legs.length} eventi</summary>${e.legs.map(l => `<div>${esc(l.home)} - ${esc(l.away)}: <b>${esc(l.label)}</b> @${Number(l.odd).toFixed(2)}</div>`).join("")}</details>` : "";
     const acts = e.type === "schedina"
@@ -218,9 +220,8 @@
             <label>Mese<select id="ct-m">${MON.map((m, i) => `<option value="${i + 1}" ${i === t.getMonth() ? "selected" : ""}>${m}</option>`).join("")}</select></label>
             <label>Anno<input id="ct-y" type="number" value="${t.getFullYear()}" inputmode="numeric"></label>
             <label><span class="ct-l-sch">Euro investiti</span><span class="ct-l-mov">Importo</span><input id="ct-a" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
-            <label class="ct-sch">Quota (opzionale)<input id="ct-o" type="number" step="0.01" min="1.01" inputmode="decimal" placeholder="es. 3,00"></label>
+            <label class="ct-sch">Totale vincita (se la prendi)<input id="ct-w" type="number" step="0.01" min="0" inputmode="decimal" placeholder="es. 35,00"></label>
             <label class="ct-sch">Esito<select id="ct-r"><option value="open">⏳ In corso</option><option value="won">✅ Presa</option><option value="lost">❌ Persa</option></select></label>
-            <label class="ct-sch ct-pay">Vincita totale<input id="ct-p" type="number" step="0.01" min="0" inputmode="decimal" placeholder="auto da quota"></label>
             <label class="ct-wide">Nota (opzionale)<input id="ct-n" type="text" maxlength="80" placeholder="es. multipla sabato"></label>
           </div>
           <div id="ct-err" class="ct-err"></div>
@@ -242,22 +243,20 @@
     if (!(amount > 0)) return err("Inserisci un importo maggiore di zero.");
     const e = { id: uid(), t: Date.now(), type, d, m, y, amount: r2(amount), note: $("#ct-n").value.trim() };
     if (type === "schedina") {
-      const odd = num($("#ct-o").value);
-      if ($("#ct-o").value && !(odd >= 1.01)) return err("Quota non valida.");
-      e.odd = Number.isFinite(odd) ? r2(odd) : null;
+      const w = num($("#ct-w").value);
+      if ($("#ct-w").value && !(w > amount)) return err("Il totale vincita deve essere maggiore dell'importo investito.");
+      e.win = Number.isFinite(w) ? r2(w) : null;
+      e.odd = e.win ? r2(e.win / amount) : null;
       e.result = $("#ct-r").value;
       e.payout = 0;
       if (e.result === "won") {
-        let p = num($("#ct-p").value);
-        if (!(p > 0) && e.odd) p = amount * e.odd;
-        if (!(p > 0)) return err("Per una schedina presa inserisci la vincita (o la quota).");
-        e.payout = r2(p);
+        if (!(e.win > 0)) return err("Per una schedina presa inserisci il totale vincita.");
+        e.payout = e.win;
       }
     }
     const a = load(); a.push(e); store(a);
     err("");
-    ["#ct-a", "#ct-o", "#ct-p", "#ct-n"].forEach(s => { $(s).value = ""; });
-    $("#ct-p").dataset.manual = "";
+    ["#ct-a", "#ct-w", "#ct-n"].forEach(s => { $(s).value = ""; });
     $("#ct-r").value = "open"; f.dataset.res = "open";
     refresh();
   }
@@ -266,19 +265,16 @@
     const a = load(), e = a.find(x => x.id === id);
     if (!e) return;
     if (res === "won") {
-      let p = e.odd ? r2(e.amount * e.odd) : NaN;
-      if (!(p > 0)) { p = num(prompt("Quanto hai incassato in totale (vincita)?", "")); if (!(p > 0)) return; }
+      let p = winOf(e) || NaN;
+      if (!(p > 0)) {
+        p = num(prompt("Qual è il totale vincita (quanto hai incassato in tutto)?", ""));
+        if (!(p > 0)) return;
+        e.win = r2(p); if (e.win > e.amount) e.odd = r2(e.win / e.amount);
+      }
       e.payout = r2(p);
     } else e.payout = 0;
     e.result = res; e.auto = false;
     store(a); refresh();
-  }
-
-  function autoPayout() {
-    const p = $("#ct-p");
-    if (!p || p.dataset.manual === "1") return;
-    const a = num($("#ct-a").value), o = num($("#ct-o").value);
-    p.value = (a > 0 && o > 1) ? r2(a * o) : "";
   }
 
   function download(name, blob) {
@@ -289,7 +285,7 @@
   function exportData() {
     if (window.XLSX) { XLSX.writeFile(buildWorkbook(), "combogesss-conto.xlsx"); return; }
     const data = computed(load()).map(({ e, eff, bal }) => ({
-      Data: `${pad(e.d)}/${pad(e.m)}/${e.y}`, Tipo: typeLabel(e), Importo: e.amount, Quota: e.odd || "",
+      Data: `${pad(e.d)}/${pad(e.m)}/${e.y}`, Tipo: typeLabel(e), Importo: e.amount, "Totale vincita": winOf(e) || "",
       Vincita: e.result === "won" ? e.payout : "", Effetto: eff, Saldo: bal, Nota: e.note || ""
     }));
     const head = Object.keys(data[0] || { Data: 1 });
@@ -329,8 +325,7 @@
   function onChange(ev) {
     const id = ev.target.id;
     if (id === "ct-period") { UI.period = ev.target.value; renderDyn(); }
-    else if (id === "ct-r") { $("#ct-form", root).dataset.res = ev.target.value; autoPayout(); }
-    else if (id === "ct-a" || id === "ct-o") autoPayout();
+    else if (id === "ct-r") { $("#ct-form", root).dataset.res = ev.target.value; }
   }
 
   function render(container) {
@@ -344,10 +339,6 @@
       root.dataset.bound = "1";
       root.addEventListener("click", onClick);
       root.addEventListener("change", onChange);
-      root.addEventListener("input", ev => {
-        if (ev.target.id === "ct-p") ev.target.dataset.manual = ev.target.value ? "1" : "";
-        else if (ev.target.id === "ct-a" || ev.target.id === "ct-o") autoPayout();
-      });
     }
   }
 
@@ -359,7 +350,7 @@
     const t = new Date(), a = load();
     a.push({
       id: uid(), t: Date.now(), type: "schedina", d: t.getDate(), m: t.getMonth() + 1, y: t.getFullYear(),
-      amount: r2(amt), odd: r2(c.odd), result: "open", payout: 0, note: "da generatore",
+      amount: r2(amt), odd: r2(c.odd), win: r2(amt * c.odd), result: "open", payout: 0, note: "da generatore",
       legs: c.legs.map(l => ({ code: l.code, home: l.home, away: l.away, date: l.date, time: l.time, label: l.label, pct: l.pct, odd: l.odd, oddType: l.oddType }))
     });
     store(a);
@@ -372,7 +363,7 @@
   const DEF_CFG = { repo: "Gesss26/ComboGesss", path: "data/conto.xlsx" };
   const TIPO = { schedina: "Schedina", deposito: "Deposito", prelievo: "Prelievo" };
   const ESITO = { open: "In corso", won: "Presa", lost: "Persa" };
-  const HEAD = ["ID", "Data", "Tipo", "Importo", "Quota", "Esito", "Vincita", "Nota", "Eventi", "Effetto (calcolato)", "Saldo (calcolato)", "Creato (non modificare)", "Eventi JSON (non modificare)", "Auto"];
+  const HEAD = ["ID", "Data", "Tipo", "Importo", "Totale vincita", "Esito", "Incasso (solo se diverso)", "Nota", "Eventi", "Effetto (calcolato)", "Saldo (calcolato)", "Creato (non modificare)", "Eventi JSON (non modificare)", "Auto"];
   const ICON = { ok: "✅", busy: "⏳", pending: "⏳", warn: "⚠️", err: "❌", off: "☁️" };
   const SY = { busy: false, again: false, timer: null, kind: "off", msg: "", last: 0, retries: 0 };
 
@@ -402,7 +393,7 @@
   // forma "canonica" dei dati: serve a capire se qualcosa è davvero cambiato (locale o su GitHub)
   function canon(a) {
     return JSON.stringify(a.map(e => ({
-      id: String(e.id), t: e.t, type: e.type, d: e.d, m: e.m, y: e.y, amount: e.amount, odd: e.odd || null,
+      id: String(e.id), t: e.t, type: e.type, d: e.d, m: e.m, y: e.y, amount: e.amount, win: e.type === "schedina" ? winOf(e) : null,
       result: e.type === "schedina" ? e.result : null,
       payout: e.type === "schedina" && e.result === "won" ? e.payout : 0,
       note: e.note || "", auto: !!e.auto, legs: (e.legs && e.legs.length) ? e.legs : null
@@ -424,15 +415,16 @@
       put(r, 1, { t: "n", v: (Date.UTC(e.y, e.m - 1, e.d) - Date.UTC(1899, 11, 30)) / 864e5, z: "dd/mm/yyyy" });
       put(r, 2, { t: "s", v: TIPO[e.type] || "Schedina" });
       put(r, 3, { t: "n", v: e.amount, z: "0.00" });
-      if (e.odd) put(r, 4, { t: "n", v: e.odd, z: "0.00" });
+      const wv = e.type === "schedina" ? winOf(e) : null;
+      if (wv) put(r, 4, { t: "n", v: wv, z: "0.00" });
       if (e.type === "schedina") put(r, 5, { t: "s", v: ESITO[e.result] || "In corso" });
-      if (e.type === "schedina" && e.result === "won") put(r, 6, { t: "n", v: e.payout, z: "0.00" });
+      if (e.type === "schedina" && e.result === "won" && e.payout !== wv) put(r, 6, { t: "n", v: e.payout, z: "0.00" });
       if (e.note) put(r, 7, { t: "s", v: e.note });
       if (e.legs && e.legs.length) {
         put(r, 8, { t: "s", v: e.legs.map(l => `${l.home} - ${l.away}: ${l.label} @${Number(l.odd).toFixed(2)}`).join(" | ") });
         put(r, 12, { t: "s", v: JSON.stringify(e.legs) });
       }
-      put(r, 9, { t: "n", v: eff, z: "0.00", f: `IF(C${R}="Deposito",D${R},IF(C${R}="Prelievo",-D${R},-D${R}+IF(F${R}="Presa",G${R},0)))` });
+      put(r, 9, { t: "n", v: eff, z: "0.00", f: `IF(C${R}="Deposito",D${R},IF(C${R}="Prelievo",-D${R},-D${R}+IF(F${R}="Presa",IF(G${R}="",E${R},G${R}),0)))` });
       put(r, 10, { t: "n", v: bal, z: "0.00", f: `SUM(J$2:J${R})` });
       put(r, 11, { t: "n", v: e.t });
       if (e.auto) put(r, 13, { t: "s", v: "sì" });
@@ -447,9 +439,9 @@
       ["Data: gg/mm/aaaa."],
       ["Tipo: Schedina, Deposito oppure Prelievo."],
       ["Importo: euro puntati (Schedina) o importo del movimento (Deposito/Prelievo)."],
-      ["Quota: facoltativa, solo per le schedine."],
+      ["Totale vincita: quanto incassi in tutto se la schedina viene presa (solo Schedina). Se imposti l'esito su Presa, il Conto incassa questo totale."],
       ["Esito (solo Schedina): In corso, Presa oppure Persa."],
-      ["Vincita: incasso totale, solo se l'esito è Presa (se vuota viene calcolata Importo × Quota)."],
+      ["Incasso (solo se diverso): lascialo vuoto; compilalo solo se hai incassato una cifra diversa dal Totale vincita."],
       ["ID: lascialo vuoto sulle righe nuove, lo assegna l'app."],
       ["Le colonne «calcolato», «Eventi» e quelle «non modificare» non vanno toccate: l'app le ricalcola."],
       ["Se una riga ha un errore (data, tipo, importo...) l'app non sovrascrive il file e ti dice quale riga correggere."]
@@ -481,7 +473,7 @@
     const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: true, blankrows: true });
     const hdr = (aoa[0] || []).map(h => String(h).trim().toLowerCase());
     const ix = n => hdr.indexOf(n.toLowerCase());
-    const C = { id: ix("ID"), data: ix("Data"), tipo: ix("Tipo"), imp: ix("Importo"), quota: ix("Quota"), esito: ix("Esito"), vin: ix("Vincita"), nota: ix("Nota"), t: ix("Creato (non modificare)"), legs: ix("Eventi JSON (non modificare)"), auto: ix("Auto") };
+    const C = { id: ix("ID"), data: ix("Data"), tipo: ix("Tipo"), imp: ix("Importo"), win: ix("Totale vincita"), quota: ix("Quota"), esito: ix("Esito"), vin: ix("Incasso (solo se diverso)") >= 0 ? ix("Incasso (solo se diverso)") : ix("Vincita"), nota: ix("Nota"), t: ix("Creato (non modificare)"), legs: ix("Eventi JSON (non modificare)"), auto: ix("Auto") };
     if (C.data < 0 || C.tipo < 0 || C.imp < 0) { out.errors.push("mancano le colonne Data / Tipo / Importo nella prima riga"); return out; }
     const seen = new Set();
     const now = Date.now();
@@ -505,8 +497,11 @@
       if (!(t > 0)) t = now + i;
       const e = { id, t, type, d: dt.d, m: dt.m, y: dt.y, amount: r2(amount), note: String(g(C.nota)).trim() };
       if (type === "schedina") {
-        const odd = num(g(C.quota));
-        e.odd = odd >= 1.01 ? r2(odd) : null;
+        let win = C.win >= 0 ? num(g(C.win)) : NaN;
+        if (!(win > 0) && C.quota >= 0) { const q = num(g(C.quota)); if (q >= 1.01) win = e.amount * q; } // vecchio formato con la Quota
+        if (win > 0 && !(win > e.amount)) { out.errors.push(R + ": il Totale vincita deve essere maggiore dell'Importo"); continue; }
+        e.win = win > 0 ? r2(win) : null;
+        e.odd = e.win ? r2(e.win / e.amount) : null;
         const rs = String(g(C.esito)).trim().toLowerCase();
         if (!rs || rs.startsWith("in c") || rs.startsWith("aper") || rs === "open") e.result = "open";
         else if (rs.startsWith("pres") || rs.startsWith("vint") || rs.startsWith("vinc") || rs === "won") e.result = "won";
@@ -515,8 +510,8 @@
         e.payout = 0;
         if (e.result === "won") {
           let p = num(g(C.vin));
-          if (!(p > 0) && e.odd) p = e.amount * e.odd;
-          if (!(p > 0)) { out.errors.push(R + ": schedina Presa senza Vincita né Quota"); continue; }
+          if (!(p > 0)) p = e.win;
+          if (!(p > 0)) { out.errors.push(R + ": schedina Presa senza Totale vincita"); continue; }
           e.payout = r2(p);
         }
         const lj = String(g(C.legs)).trim();
@@ -682,8 +677,6 @@
     .ct-fields label{display:flex;flex-direction:column;gap:4px;font-size:calc(10px * var(--cg-fs,1));text-transform:uppercase;letter-spacing:.06em;color:#86b3d8}
     .ct-wide{grid-column:1/-1}
     .ct-form[data-type=deposito] .ct-sch,.ct-form[data-type=prelievo] .ct-sch{display:none!important}
-    .ct-pay{display:none!important}
-    .ct-form[data-type=schedina][data-res=won] .ct-pay{display:flex!important}
     .ct-l-mov{display:none}
     .ct-form:not([data-type=schedina]) .ct-l-mov{display:inline}
     .ct-form:not([data-type=schedina]) .ct-l-sch{display:none}
