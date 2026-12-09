@@ -4,7 +4,7 @@
 
   const KEY = "combogesss_conto", SKEY = "combogesss_settings";
   const MON = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"];
-  const COL = { won: "#34d399", lost: "#f87171", open: "#fbbf24", deposito: "#22d3ee", prelievo: "#fb923c" };
+  const COL = { won: "#34d399", lost: "#f87171", open: "#fbbf24", cash: "#a78bfa", deposito: "#22d3ee", prelievo: "#fb923c" };
   const UI = { type: "schedina", filter: "all", period: "all", mode: "saldo" };
   let root = null;
 
@@ -31,12 +31,14 @@
     for (const e of a) {
       if (e.type !== "schedina" || e.result !== "open" || !e.legs || !e.legs.length) continue;
       const s = window.CGSchedina.settle(e.legs);
-      if (s === "won") { e.result = "won"; e.payout = winOf(e) || 0; e.auto = true; ch = true; }
+      if (s === "won") { e.result = "won"; e.payout = winOf(e) || 0; e.cash = e.payout < e.amount; e.auto = true; ch = true; }
       else if (s === "lost") { e.result = "lost"; e.payout = 0; e.auto = true; ch = true; }
     }
     return ch;
   }
   const winOf = e => e.win > 0 ? r2(e.win) : (e.odd > 0 ? r2(e.amount * e.odd) : null); // totale vincita (incasso se la schedina viene presa)
+  const isCash = e => e.type === "schedina" && e.result === "won" && (!!e.cash || e.payout < e.amount); // incassata con cashout (anche sotto la puntata)
+  const oddOf = (win, amount) => win > amount ? r2(win / amount) : null;
   const sortKey = e => e.y * 10000 + e.m * 100 + e.d;
   function computed(a) {
     const s = a.slice().sort((p, q) => sortKey(p) - sortKey(q) || p.t - q.t);
@@ -55,13 +57,13 @@
   }
   function summaryOf(a) {
     const rows = computed(a);
-    const S = { balance: rows.length ? rows[rows.length - 1].bal : 0, pl: 0, staked: 0, openStake: 0, dep: 0, wd: 0, won: 0, lost: 0, open: 0, closedStake: 0 };
+    const S = { balance: rows.length ? rows[rows.length - 1].bal : 0, pl: 0, staked: 0, openStake: 0, dep: 0, wd: 0, won: 0, cash: 0, lost: 0, open: 0, closedStake: 0 };
     for (const { e } of rows) {
       if (e.type === "deposito") S.dep += e.amount;
       else if (e.type === "prelievo") S.wd += e.amount;
       else {
         S.staked += e.amount;
-        if (e.result === "won") { S.won++; S.pl += e.payout - e.amount; S.closedStake += e.amount; }
+        if (e.result === "won") { if (isCash(e)) S.cash++; else S.won++; S.pl += e.payout - e.amount; S.closedStake += e.amount; }
         else if (e.result === "lost") { S.lost++; S.pl -= e.amount; S.closedStake += e.amount; }
         else { S.open++; S.openStake += e.amount; }
       }
@@ -81,9 +83,9 @@
   function typeLabel(e) {
     if (e.type === "deposito") return "Deposito";
     if (e.type === "prelievo") return "Prelievo";
-    return "Schedina " + (e.result === "won" ? "presa" : e.result === "lost" ? "persa" : "in corso");
+    return "Schedina " + (isCash(e) ? "cashout" : e.result === "won" ? "presa" : e.result === "lost" ? "persa" : "in corso");
   }
-  function colorOf(e) { return e.type === "schedina" ? COL[e.result] : COL[e.type]; }
+  function colorOf(e) { return e.type === "schedina" ? (isCash(e) ? COL.cash : COL[e.result]) : COL[e.type]; }
 
   function kpiHtml(S) {
     const k = (l, v, cls) => `<div class="ct-kpi"><div class="ct-kl">${l}</div><div class="ct-kv ${cls || ""}">${v}</div></div>`;
@@ -92,7 +94,7 @@
       ${k("Utile / Perdita", fmt(S.pl, true), S.pl > 0 ? "ct-pos" : S.pl < 0 ? "ct-neg" : "")}
       ${k("Investito (schedine)", fmt(S.staked))}
       ${k("In gioco", fmt(S.openStake), "ct-amber")}
-      ${k("Prese / Perse", `<span class="ct-pos">${S.won}</span> / <span class="ct-neg">${S.lost}</span>` + (S.open ? ` <span class="ct-dim ct-s">(+${S.open} in corso)</span>` : ""))}
+      ${k("Prese / Perse", `<span class="ct-pos">${S.won}</span> / <span class="ct-neg">${S.lost}</span>` + (S.cash ? ` <span class="ct-dim ct-s">(+${S.cash} cashout)</span>` : "") + (S.open ? ` <span class="ct-dim ct-s">(+${S.open} in corso)</span>` : ""))}
       ${k("Hit rate", S.hit === null ? "—" : S.hit.toFixed(0) + "%")}
       ${k("ROI", S.roi === null ? "—" : (S.roi >= 0 ? "+" : "") + S.roi.toFixed(1) + "%", S.roi > 0 ? "ct-pos" : S.roi < 0 ? "ct-neg" : "")}
       ${k("Depositi / Prelievi", `<span class="ct-cy">${fmt(S.dep)}</span> / <span class="ct-or">${fmt(S.wd)}</span>`)}`;
@@ -141,7 +143,7 @@
         ${grid}<path d="${area}" fill="url(#ctg)"/><path d="${line}" fill="none" stroke="#67e8f9" stroke-width="2.2" stroke-linejoin="round"/>${dots}${xl}
       </svg>
       <div id="ct-cap" class="ct-dim ct-s">Tocca un punto per i dettagli</div>
-      <div class="ct-legend"><i style="background:${COL.won}"></i>Presa <i style="background:${COL.lost}"></i>Persa <i style="background:${COL.open}"></i>In corso <i style="background:${COL.deposito}"></i>Deposito <i style="background:${COL.prelievo}"></i>Prelievo</div>`;
+      <div class="ct-legend"><i style="background:${COL.won}"></i>Presa <i style="background:${COL.lost}"></i>Persa <i style="background:${COL.cash}"></i>Cashout <i style="background:${COL.open}"></i>In corso <i style="background:${COL.deposito}"></i>Deposito <i style="background:${COL.prelievo}"></i>Prelievo</div>`;
   }
 
   function rowHtml(r) {
@@ -151,16 +153,19 @@
     if (e.type === "deposito") { chip = `<span class="ct-chip" style="--c:${c}">DEPOSITO</span>`; main = `<span style="color:${c}">${fmt(e.amount, true)}</span>`; }
     else if (e.type === "prelievo") { chip = `<span class="ct-chip" style="--c:${c}">PRELIEVO</span>`; main = `<span style="color:${c}">${fmt(-e.amount)}</span>`; }
     else {
-      chip = `<span class="ct-chip" style="--c:${c}">${e.result === "won" ? "PRESA" : e.result === "lost" ? "PERSA" : "IN CORSO"}</span>`;
+      chip = `<span class="ct-chip" style="--c:${c}">${isCash(e) ? "CASHOUT" : e.result === "won" ? "PRESA" : e.result === "lost" ? "PERSA" : "IN CORSO"}</span>`;
       const prof = e.result === "won" ? e.payout - e.amount : e.result === "lost" ? -e.amount : null;
-      main = prof === null ? `<span style="color:${c}">${fmt(e.amount)}</span>` : `<span style="color:${c}">${fmt(prof, true)}</span>`;
+      const mc = isCash(e) ? (prof >= 0 ? COL.won : COL.lost) : c;
+      main = prof === null ? `<span style="color:${c}">${fmt(e.amount)}</span>` : `<span style="color:${mc}">${fmt(prof, true)}</span>`;
       const wv = winOf(e);
-      sub = `puntata ${fmt(e.amount)}${wv ? " · totale vincita " + fmt(wv) : ""}${e.result === "won" && e.payout !== wv ? " → incasso " + fmt(e.payout) : ""}${e.auto ? " · esito automatico" : ""}`;
+      sub = isCash(e)
+        ? `puntata ${fmt(e.amount)} → cashout ${fmt(e.payout)}${wv && wv !== e.payout ? " (vincita possibile " + fmt(wv) + ")" : ""}`
+        : `puntata ${fmt(e.amount)}${wv ? " · totale vincita " + fmt(wv) : ""}${e.result === "won" && e.payout !== wv ? " → incasso " + fmt(e.payout) : ""}${e.auto ? " · esito automatico" : ""}`;
     }
     const legs = (e.legs && e.legs.length) ? `<details class="ct-det"><summary>${e.legs.length} eventi</summary>${e.legs.map(l => `<div>${esc(l.home)} - ${esc(l.away)}: <b>${esc(l.label)}</b> @${Number(l.odd).toFixed(2)}</div>`).join("")}</details>` : "";
     const acts = e.type === "schedina"
       ? (e.result === "open"
-        ? `<button class="ct-ab" data-ct="won" data-id="${e.id}" style="--c:${COL.won}">✅ Presa</button><button class="ct-ab" data-ct="lost" data-id="${e.id}" style="--c:${COL.lost}">❌ Persa</button>`
+        ? `<button class="ct-ab" data-ct="won" data-id="${e.id}" style="--c:${COL.won}">✅ Presa</button><button class="ct-ab" data-ct="cash" data-id="${e.id}" style="--c:${COL.cash}">💸 Cashout</button><button class="ct-ab" data-ct="lost" data-id="${e.id}" style="--c:${COL.lost}">❌ Persa</button>`
         : `<button class="ct-ab" data-ct="reopen" data-id="${e.id}" style="--c:#86b3d8">↩ Riapri</button>`)
       : "";
     return `
@@ -220,8 +225,8 @@
             <label>Mese<select id="ct-m">${MON.map((m, i) => `<option value="${i + 1}" ${i === t.getMonth() ? "selected" : ""}>${m}</option>`).join("")}</select></label>
             <label>Anno<input id="ct-y" type="number" value="${t.getFullYear()}" inputmode="numeric"></label>
             <label><span class="ct-l-sch">Euro investiti</span><span class="ct-l-mov">Importo</span><input id="ct-a" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
-            <label class="ct-sch">Totale vincita<input id="ct-w" type="number" step="0.01" min="0" inputmode="decimal" placeholder="es. 35,00"></label>
-            <label class="ct-sch">Esito<select id="ct-r"><option value="open">⏳ In corso</option><option value="won">✅ Presa</option><option value="lost">❌ Persa</option></select></label>
+            <label class="ct-sch"><span id="ct-wl">Totale vincita</span><input id="ct-w" type="number" step="0.01" min="0" inputmode="decimal" placeholder="es. 35,00"></label>
+            <label class="ct-sch">Esito<select id="ct-r"><option value="open">⏳ In corso</option><option value="won">✅ Presa</option><option value="cash">💸 Cashout</option><option value="lost">❌ Persa</option></select></label>
             <label class="ct-wide">Nota (opzionale)<input id="ct-n" type="text" maxlength="80" placeholder="es. multipla sabato"></label>
           </div>
           <div id="ct-err" class="ct-err"></div>
@@ -243,22 +248,39 @@
     if (!(amount > 0)) return err("Inserisci un importo maggiore di zero.");
     const e = { id: uid(), t: Date.now(), type, d, m, y, amount: r2(amount), note: $("#ct-n").value.trim() };
     if (type === "schedina") {
-      const w = num($("#ct-w").value);
-      if ($("#ct-w").value && !(w > amount)) return err("Il totale vincita deve essere maggiore dell'importo investito.");
-      e.win = Number.isFinite(w) ? r2(w) : null;
-      e.odd = e.win ? r2(e.win / amount) : null;
-      e.result = $("#ct-r").value;
-      e.payout = 0;
-      if (e.result === "won") {
-        if (!(e.win > 0)) return err("Per una schedina presa inserisci il totale vincita.");
-        e.payout = e.win;
+      const w = num($("#ct-w").value), res = $("#ct-r").value;
+      if (res === "cash") {
+        if (!(w > 0)) return err("Per un cashout inserisci quanto hai incassato.");
+        e.win = r2(w); e.odd = oddOf(e.win, e.amount);
+        e.result = "won"; e.cash = true; e.payout = e.win;
+      } else {
+        if (res !== "won" && $("#ct-w").value && !(w > amount)) return err("Il totale vincita deve essere maggiore dell'importo investito.");
+        e.win = Number.isFinite(w) && w > 0 ? r2(w) : null;
+        e.odd = oddOf(e.win, e.amount);
+        e.result = res; e.payout = 0;
+        if (res === "won") {
+          if (!(e.win > 0)) return err("Per una schedina presa inserisci il totale vincita.");
+          e.payout = e.win;
+          if (e.payout < e.amount) e.cash = true; // incasso sotto la puntata = cashout
+        }
       }
     }
     const a = load(); a.push(e); store(a);
     err("");
     ["#ct-a", "#ct-w", "#ct-n"].forEach(s => { $(s).value = ""; });
-    $("#ct-r").value = "open"; f.dataset.res = "open";
+    $("#ct-r").value = "open"; f.dataset.res = "open"; setWLabel("open");
     refresh();
+  }
+
+  function setWLabel(v) { const l = document.getElementById("ct-wl"); if (l) l.textContent = v === "cash" ? "Incasso cashout" : "Totale vincita"; }
+
+  function setCash(id) {
+    const a = load(), e = a.find(x => x.id === id);
+    if (!e) return;
+    const p = num(prompt("Quanto hai incassato con il cashout? (anche meno della puntata di " + fmt(e.amount) + ")", ""));
+    if (!(p > 0)) return;
+    e.result = "won"; e.cash = true; e.payout = r2(p); e.auto = false;
+    store(a); refresh();
   }
 
   function setResult(id, res) {
@@ -269,10 +291,11 @@
       if (!(p > 0)) {
         p = num(prompt("Qual è il totale vincita (quanto hai incassato in tutto)?", ""));
         if (!(p > 0)) return;
-        e.win = r2(p); if (e.win > e.amount) e.odd = r2(e.win / e.amount);
+        e.win = r2(p); e.odd = oddOf(e.win, e.amount);
       }
       e.payout = r2(p);
-    } else e.payout = 0;
+      e.cash = e.payout < e.amount;
+    } else { e.payout = 0; e.cash = false; }
     e.result = res; e.auto = false;
     store(a); refresh();
   }
@@ -305,6 +328,7 @@
     else if (a === "add") addEntry();
     else if (a === "won" || a === "lost") setResult(t.dataset.id, a);
     else if (a === "reopen") setResult(t.dataset.id, "open");
+    else if (a === "cash") setCash(t.dataset.id);
     else if (a === "del") { if (confirm("Eliminare questa voce?")) { store(load().filter(x => x.id !== t.dataset.id)); refresh(); } }
     else if (a === "mode") { UI.mode = t.dataset.v; renderDyn(); }
     else if (a === "filter") { UI.filter = t.dataset.v; renderDyn(); }
@@ -326,7 +350,7 @@
   function onChange(ev) {
     const id = ev.target.id;
     if (id === "ct-period") { UI.period = ev.target.value; renderDyn(); }
-    else if (id === "ct-r") { $("#ct-form", root).dataset.res = ev.target.value; }
+    else if (id === "ct-r") { $("#ct-form", root).dataset.res = ev.target.value; setWLabel(ev.target.value); }
   }
 
   function render(container) {
@@ -363,8 +387,8 @@
   const CFG_KEY = "combogesss_conto_sync_cfg", META_KEY = "combogesss_conto_sync_meta"; // volutamente fuori dai backup
   const DEF_CFG = { repo: "Gesss26/ComboGesss", path: "data/conto.xlsx" };
   const TIPO = { schedina: "Schedina", deposito: "Deposito", prelievo: "Prelievo" };
-  const ESITO = { open: "In corso", won: "Presa", lost: "Persa" };
-  const HEAD = ["ID", "Data", "Tipo", "Importo", "Totale vincita", "Esito", "Incasso (solo se diverso)", "Nota", "Eventi", "Effetto (calcolato)", "Saldo (calcolato)", "Creato (non modificare)", "Eventi JSON (non modificare)", "Auto"];
+  const ESITO = { open: "In corso", won: "Presa", lost: "Persa", cash: "Cashout" };
+  const HEAD = ["ID", "Data", "Tipo", "Importo", "Totale vincita", "Esito", "Incasso (Cashout o se diverso)", "Nota", "Eventi", "Effetto (calcolato)", "Saldo (calcolato)", "Creato (non modificare)", "Eventi JSON (non modificare)", "Auto"];
   const ICON = { ok: "✅", busy: "⏳", pending: "⏳", warn: "⚠️", err: "❌", off: "☁️" };
   const SY = { busy: false, again: false, timer: null, kind: "off", msg: "", last: 0, retries: 0 };
 
@@ -395,7 +419,7 @@
   function canon(a) {
     return JSON.stringify(a.map(e => ({
       id: String(e.id), t: e.t, type: e.type, d: e.d, m: e.m, y: e.y, amount: e.amount, win: e.type === "schedina" ? winOf(e) : null,
-      result: e.type === "schedina" ? e.result : null,
+      result: e.type === "schedina" ? e.result : null, cash: isCash(e),
       payout: e.type === "schedina" && e.result === "won" ? e.payout : 0,
       note: e.note || "", auto: !!e.auto, legs: (e.legs && e.legs.length) ? e.legs : null
     })).sort((p, q) => p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
@@ -418,14 +442,14 @@
       put(r, 3, { t: "n", v: e.amount, z: "0.00" });
       const wv = e.type === "schedina" ? winOf(e) : null;
       if (wv) put(r, 4, { t: "n", v: wv, z: "0.00" });
-      if (e.type === "schedina") put(r, 5, { t: "s", v: ESITO[e.result] || "In corso" });
-      if (e.type === "schedina" && e.result === "won" && e.payout !== wv) put(r, 6, { t: "n", v: e.payout, z: "0.00" });
+      if (e.type === "schedina") put(r, 5, { t: "s", v: ESITO[isCash(e) ? "cash" : e.result] || "In corso" });
+      if (e.type === "schedina" && e.result === "won" && (isCash(e) || e.payout !== wv)) put(r, 6, { t: "n", v: e.payout, z: "0.00" });
       if (e.note) put(r, 7, { t: "s", v: e.note });
       if (e.legs && e.legs.length) {
         put(r, 8, { t: "s", v: e.legs.map(l => `${l.home} - ${l.away}: ${l.label} @${Number(l.odd).toFixed(2)}`).join(" | ") });
         put(r, 12, { t: "s", v: JSON.stringify(e.legs) });
       }
-      put(r, 9, { t: "n", v: eff, z: "0.00", f: `IF(C${R}="Deposito",D${R},IF(C${R}="Prelievo",-D${R},-D${R}+IF(F${R}="Presa",IF(G${R}="",E${R},G${R}),0)))` });
+      put(r, 9, { t: "n", v: eff, z: "0.00", f: `IF(C${R}="Deposito",D${R},IF(C${R}="Prelievo",-D${R},-D${R}+IF(OR(F${R}="Presa",F${R}="Cashout"),IF(G${R}="",E${R},G${R}),0)))` });
       put(r, 10, { t: "n", v: bal, z: "0.00", f: `SUM(J$2:J${R})` });
       put(r, 11, { t: "n", v: e.t });
       if (e.auto) put(r, 13, { t: "s", v: "sì" });
@@ -441,8 +465,9 @@
       ["Tipo: Schedina, Deposito oppure Prelievo."],
       ["Importo: euro puntati (Schedina) o importo del movimento (Deposito/Prelievo)."],
       ["Totale vincita: quanto incassi in tutto se la schedina viene presa (solo Schedina). Se imposti l'esito su Presa, il Conto incassa questo totale."],
-      ["Esito (solo Schedina): In corso, Presa oppure Persa."],
-      ["Incasso (solo se diverso): lascialo vuoto; compilalo solo se hai incassato una cifra diversa dal Totale vincita."],
+      ["Esito (solo Schedina): In corso, Presa, Cashout oppure Persa."],
+      ["Cashout: metti Esito = Cashout e scrivi in «Incasso» quanto hai incassato (anche meno dell'Importo: l'Effetto sarà negativo)."],
+      ["Incasso: per le altre schedine lascialo vuoto; compilalo solo se hai incassato una cifra diversa dal Totale vincita."],
       ["ID: lascialo vuoto sulle righe nuove, lo assegna l'app."],
       ["Le colonne «calcolato», «Eventi» e quelle «non modificare» non vanno toccate: l'app le ricalcola."],
       ["Se una riga ha un errore (data, tipo, importo...) l'app non sovrascrive il file e ti dice quale riga correggere."]
@@ -474,7 +499,7 @@
     const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: true, blankrows: true });
     const hdr = (aoa[0] || []).map(h => String(h).trim().toLowerCase());
     const ix = n => hdr.indexOf(n.toLowerCase());
-    const C = { id: ix("ID"), data: ix("Data"), tipo: ix("Tipo"), imp: ix("Importo"), win: ix("Totale vincita"), quota: ix("Quota"), esito: ix("Esito"), vin: ix("Incasso (solo se diverso)") >= 0 ? ix("Incasso (solo se diverso)") : ix("Vincita"), nota: ix("Nota"), t: ix("Creato (non modificare)"), legs: ix("Eventi JSON (non modificare)"), auto: ix("Auto") };
+    const C = { id: ix("ID"), data: ix("Data"), tipo: ix("Tipo"), imp: ix("Importo"), win: ix("Totale vincita"), quota: ix("Quota"), esito: ix("Esito"), vin: [ix("Incasso (Cashout o se diverso)"), ix("Incasso (solo se diverso)"), ix("Incasso"), ix("Vincita")].find(x => x >= 0) ?? -1, nota: ix("Nota"), t: ix("Creato (non modificare)"), legs: ix("Eventi JSON (non modificare)"), auto: ix("Auto") };
     if (C.data < 0 || C.tipo < 0 || C.imp < 0) { out.errors.push("mancano le colonne Data / Tipo / Importo nella prima riga"); return out; }
     const seen = new Set();
     const now = Date.now();
@@ -500,20 +525,24 @@
       if (type === "schedina") {
         let win = C.win >= 0 ? num(g(C.win)) : NaN;
         if (!(win > 0) && C.quota >= 0) { const q = num(g(C.quota)); if (q >= 1.01) win = e.amount * q; } // vecchio formato con la Quota
-        if (win > 0 && !(win > e.amount)) { out.errors.push(R + ": il Totale vincita deve essere maggiore dell'Importo"); continue; }
-        e.win = win > 0 ? r2(win) : null;
-        e.odd = e.win ? r2(e.win / e.amount) : null;
         const rs = String(g(C.esito)).trim().toLowerCase();
+        let explicitCash = false;
         if (!rs || rs.startsWith("in c") || rs.startsWith("aper") || rs === "open") e.result = "open";
+        else if (rs.startsWith("cash")) { e.result = "won"; explicitCash = true; }
         else if (rs.startsWith("pres") || rs.startsWith("vint") || rs.startsWith("vinc") || rs === "won") e.result = "won";
         else if (rs.startsWith("pers") || rs === "lost") e.result = "lost";
-        else { out.errors.push(R + ": Esito non riconosciuto (usa In corso, Presa o Persa)"); continue; }
+        else { out.errors.push(R + ": Esito non riconosciuto (usa In corso, Presa, Cashout o Persa)"); continue; }
+        if (e.result !== "won" && win > 0 && !(win > e.amount)) { out.errors.push(R + ": il Totale vincita deve essere maggiore dell'Importo"); continue; }
+        e.win = win > 0 ? r2(win) : null;
+        e.odd = oddOf(e.win, e.amount);
         e.payout = 0;
         if (e.result === "won") {
           let p = num(g(C.vin));
+          if (explicitCash && !(p > 0)) { out.errors.push(R + ": Cashout senza Incasso"); continue; }
           if (!(p > 0)) p = e.win;
           if (!(p > 0)) { out.errors.push(R + ": schedina Presa senza Totale vincita"); continue; }
           e.payout = r2(p);
+          if (explicitCash || e.payout < e.amount) e.cash = true;
         }
         const lj = String(g(C.legs)).trim();
         if (lj.startsWith("[")) { try { const L = JSON.parse(lj); if (Array.isArray(L) && L.length) e.legs = L; } catch (_) {} }
