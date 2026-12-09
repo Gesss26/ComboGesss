@@ -220,7 +220,7 @@
             <label>Mese<select id="ct-m">${MON.map((m, i) => `<option value="${i + 1}" ${i === t.getMonth() ? "selected" : ""}>${m}</option>`).join("")}</select></label>
             <label>Anno<input id="ct-y" type="number" value="${t.getFullYear()}" inputmode="numeric"></label>
             <label><span class="ct-l-sch">Euro investiti</span><span class="ct-l-mov">Importo</span><input id="ct-a" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
-            <label class="ct-sch">Totale vincita (se la prendi)<input id="ct-w" type="number" step="0.01" min="0" inputmode="decimal" placeholder="es. 35,00"></label>
+            <label class="ct-sch">Totale vincita<input id="ct-w" type="number" step="0.01" min="0" inputmode="decimal" placeholder="es. 35,00"></label>
             <label class="ct-sch">Esito<select id="ct-r"><option value="open">⏳ In corso</option><option value="won">✅ Presa</option><option value="lost">❌ Persa</option></select></label>
             <label class="ct-wide">Nota (opzionale)<input id="ct-n" type="text" maxlength="80" placeholder="es. multipla sabato"></label>
           </div>
@@ -310,6 +310,7 @@
     else if (a === "filter") { UI.filter = t.dataset.v; renderDyn(); }
     else if (a === "export") exportData();
     else if (a === "sync") sync(true);
+    else if (a === "reset-excel") resetExcel();
     else if (a === "sync-save") {
       const repo = ($("#ct-gh-repo", root).value || "").trim(), path = ($("#ct-gh-path", root).value || "").trim().replace(/^\/+/, ""), br = ($("#ct-gh-branch", root).value || "").trim();
       if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !path) { status("err", "Scrivi il repository come utente/repo e il percorso del file."); return; }
@@ -632,6 +633,25 @@
     }
   }
 
+  async function resetExcel() {
+    if (!confirm("Azzerare il Conto?\n\nVerranno cancellate TUTTE le voci da questo dispositivo e dal file Excel su GitHub. Non si può annullare.")) return;
+    clearTimeout(SY.timer);
+    for (let i = 0; i < 20 && SY.busy; i++) await new Promise(r => setTimeout(r, 500));
+    storeRaw([]);
+    if (root && root.isConnected) refresh();
+    if (!token() || !window.XLSX) { status("warn", "Conto azzerato su questo dispositivo. Per svuotare anche il file Excel su GitHub serve il token (Impostazioni → Aggiornamento dati)."); return; }
+    SY.busy = true; SY.last = Date.now();
+    status("busy", "Azzero il file Excel su GitHub…");
+    try {
+      const c = cfg(), remote = await ghGet(c);
+      await doPush(c, remote.missing ? undefined : remote.sha, []);
+      status("ok", "Conto azzerato e file Excel svuotato — " + okMsg());
+    } catch (e) {
+      const why = e instanceof TypeError ? "rete non disponibile" : ((e && e.message) || "errore");
+      status("err", "Conto azzerato qui, ma il file su GitHub non è stato svuotato (" + why + "). Premi «Sincronizza» per riprovare.");
+    } finally { SY.busy = false; }
+  }
+
   function syncBarHtml() {
     const c = cfg();
     const link = "https://github.com/" + c.repo + "/blob/" + c.branch + "/" + c.path;
@@ -642,6 +662,7 @@
           <div class="ct-sync-btns">
             <button class="cg-btn ct-mini" data-ct="sync" type="button">☁️ Sincronizza</button>
             <a class="cg-btn ct-mini" href="${esc(link)}" target="_blank" rel="noopener" style="text-decoration:none">📄 Apri su GitHub</a>
+            <button class="cg-btn cg-danger ct-mini" data-ct="reset-excel" type="button">🗑️ Azzera Excel</button>
           </div>
         </div>
         <details class="ct-det"><summary>⚙️ Dove viene salvato il file Excel</summary>
@@ -706,5 +727,5 @@
   const boot = () => setTimeout(() => sync(false), 2000);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 
-  window.CGConto = { render, getSummary, addFromSchedina, fmt, sync, __xlsx: { build: buildWorkbook, parse: parseWorkbook, canon, hash } };
+  window.CGConto = { render, getSummary, addFromSchedina, fmt, sync, resetExcel, __xlsx: { build: buildWorkbook, parse: parseWorkbook, canon, hash } };
 })();
