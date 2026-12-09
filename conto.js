@@ -21,7 +21,8 @@
     return (n < 0 ? "−" : (signed && n > 0 ? "+" : "")) + s + " " + cur();
   }
   function load() { try { const a = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } }
-  function store(a) { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (_) {} }
+  function storeRaw(a) { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (_) {} }
+  function store(a) { storeRaw(a); schedulePush(); }
 
   /* ---------- Calcoli ---------- */
   function autoSettle(a) {
@@ -286,19 +287,14 @@
     setTimeout(() => URL.revokeObjectURL(u), 1500);
   }
   function exportData() {
+    if (window.XLSX) { XLSX.writeFile(buildWorkbook(), "combogesss-conto.xlsx"); return; }
     const data = computed(load()).map(({ e, eff, bal }) => ({
       Data: `${pad(e.d)}/${pad(e.m)}/${e.y}`, Tipo: typeLabel(e), Importo: e.amount, Quota: e.odd || "",
       Vincita: e.result === "won" ? e.payout : "", Effetto: eff, Saldo: bal, Nota: e.note || ""
     }));
-    if (window.XLSX) {
-      const ws = XLSX.utils.json_to_sheet(data), wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, "Conto");
-      XLSX.writeFile(wb, "combogesss-conto.xlsx");
-    } else {
-      const head = Object.keys(data[0] || { Data: 1 });
-      const csv = [head.join(";")].concat(data.map(r => head.map(h => String(r[h]).replace(/;/g, ",")).join(";"))).join("\n");
-      download("combogesss-conto.csv", new Blob([csv], { type: "text/csv" }));
-    }
+    const head = Object.keys(data[0] || { Data: 1 });
+    const csv = [head.join(";")].concat(data.map(r => head.map(h => String(r[h]).replace(/;/g, ",")).join(";"))).join("\n");
+    download("combogesss-conto.csv", new Blob([csv], { type: "text/csv" }));
   }
 
   function onClick(ev) {
@@ -317,6 +313,13 @@
     else if (a === "mode") { UI.mode = t.dataset.v; renderDyn(); }
     else if (a === "filter") { UI.filter = t.dataset.v; renderDyn(); }
     else if (a === "export") exportData();
+    else if (a === "sync") sync(true);
+    else if (a === "sync-save") {
+      const repo = ($("#ct-gh-repo", root).value || "").trim(), path = ($("#ct-gh-path", root).value || "").trim().replace(/^\/+/, ""), br = ($("#ct-gh-branch", root).value || "").trim();
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !path) { status("err", "Scrivi il repository come utente/repo e il percorso del file."); return; }
+      lsSet(CFG_KEY, JSON.stringify({ repo, path, branch: br })); lsDel(META_KEY);
+      sync(true);
+    }
     else if (a === "pt") {
       const p = (window.__ctPts || [])[+t.dataset.i], cap = $("#ct-cap", root);
       if (p && cap) cap.textContent = `${pad(p.r.e.d)}/${pad(p.r.e.m)} · ${typeLabel(p.r.e)} · ${fmt(p.r.eff, true)} · ${UI.mode === "saldo" ? "saldo" : "utile cumulato"} ${fmt(p.v)}`;
@@ -334,8 +337,9 @@
     root = container;
     const a = load();
     if (autoSettle(a)) store(a);
-    root.innerHTML = `<div id="ct-kpi" class="ct-kpis"></div>${formHtml()}<div id="ct-dyn"></div>`;
+    root.innerHTML = `<div id="ct-kpi" class="ct-kpis"></div>${syncBarHtml()}${formHtml()}<div id="ct-dyn"></div>`;
     renderKpi(); renderDyn();
+    if (!SY.busy) sync(false);
     if (!root.dataset.bound) {
       root.dataset.bound = "1";
       root.addEventListener("click", onClick);
@@ -360,6 +364,301 @@
     });
     store(a);
     if (btn) btn.textContent = "Aggiunta al Conto ✓";
+  }
+
+  /* ---------- Excel su GitHub: salvataggio e lettura ---------- */
+  const GH_TOKEN_KEY = "combogesss_gh_token", GH_BRANCH_KEY = "combogesss_gh_branch"; // token e branch sono gestiti da Impostazioni
+  const CFG_KEY = "combogesss_conto_sync_cfg", META_KEY = "combogesss_conto_sync_meta"; // volutamente fuori dai backup
+  const DEF_CFG = { repo: "Gesss26/ComboGesss", path: "data/conto.xlsx" };
+  const TIPO = { schedina: "Schedina", deposito: "Deposito", prelievo: "Prelievo" };
+  const ESITO = { open: "In corso", won: "Presa", lost: "Persa" };
+  const HEAD = ["ID", "Data", "Tipo", "Importo", "Quota", "Esito", "Vincita", "Nota", "Eventi", "Effetto (calcolato)", "Saldo (calcolato)", "Creato (non modificare)", "Eventi JSON (non modificare)", "Auto"];
+  const ICON = { ok: "✅", busy: "⏳", pending: "⏳", warn: "⚠️", err: "❌", off: "☁️" };
+  const SY = { busy: false, again: false, timer: null, kind: "off", msg: "", last: 0, retries: 0 };
+
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+  const lsDel = k => { try { localStorage.removeItem(k); } catch (_) {} };
+  function cfg() {
+    let c = {}; try { c = JSON.parse(lsGet(CFG_KEY) || "{}") || {}; } catch (_) {}
+    return {
+      repo: String(c.repo || DEF_CFG.repo).trim(),
+      path: String(c.path || DEF_CFG.path).trim().replace(/^\/+/, ""),
+      branch: String(c.branch || lsGet(GH_BRANCH_KEY) || "main").trim() || "main"
+    };
+  }
+  const token = () => String(lsGet(GH_TOKEN_KEY) || "").trim();
+  function meta() { try { return JSON.parse(lsGet(META_KEY) || "null"); } catch (_) { return null; } }
+  const setMeta = m => lsSet(META_KEY, JSON.stringify(m));
+
+  function status(kind, msg) { SY.kind = kind; SY.msg = msg; paintStatus(); }
+  function paintStatus() {
+    const e = document.getElementById("ct-sync-msg");
+    if (e) { e.textContent = (ICON[SY.kind] || "") + " " + SY.msg; e.dataset.k = SY.kind; }
+  }
+  function okMsg() { const d = new Date(); return "Sincronizzato con GitHub alle " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+
+  function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h + ":" + s.length; }
+  // forma "canonica" dei dati: serve a capire se qualcosa è davvero cambiato (locale o su GitHub)
+  function canon(a) {
+    return JSON.stringify(a.map(e => ({
+      id: String(e.id), t: e.t, type: e.type, d: e.d, m: e.m, y: e.y, amount: e.amount, odd: e.odd || null,
+      result: e.type === "schedina" ? e.result : null,
+      payout: e.type === "schedina" && e.result === "won" ? e.payout : 0,
+      note: e.note || "", auto: !!e.auto, legs: (e.legs && e.legs.length) ? e.legs : null
+    })).sort((p, q) => p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
+  }
+
+  function b64FromBytes(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  function bytesFromB64(b) { const s = atob(String(b).replace(/\s/g, "")), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+
+  /* --- Costruzione del file Excel --- */
+  function buildWorkbook() {
+    const rows = computed(load());
+    const ws = {};
+    const put = (r, c, cell) => { ws[XLSX.utils.encode_cell({ r, c })] = cell; };
+    HEAD.forEach((h, c) => put(0, c, { t: "s", v: h }));
+    rows.forEach(({ e, eff, bal }, i) => {
+      const r = i + 1, R = r + 1;
+      put(r, 0, { t: "s", v: String(e.id) });
+      put(r, 1, { t: "n", v: (Date.UTC(e.y, e.m - 1, e.d) - Date.UTC(1899, 11, 30)) / 864e5, z: "dd/mm/yyyy" });
+      put(r, 2, { t: "s", v: TIPO[e.type] || "Schedina" });
+      put(r, 3, { t: "n", v: e.amount, z: "0.00" });
+      if (e.odd) put(r, 4, { t: "n", v: e.odd, z: "0.00" });
+      if (e.type === "schedina") put(r, 5, { t: "s", v: ESITO[e.result] || "In corso" });
+      if (e.type === "schedina" && e.result === "won") put(r, 6, { t: "n", v: e.payout, z: "0.00" });
+      if (e.note) put(r, 7, { t: "s", v: e.note });
+      if (e.legs && e.legs.length) {
+        put(r, 8, { t: "s", v: e.legs.map(l => `${l.home} - ${l.away}: ${l.label} @${Number(l.odd).toFixed(2)}`).join(" | ") });
+        put(r, 12, { t: "s", v: JSON.stringify(e.legs) });
+      }
+      put(r, 9, { t: "n", v: eff, z: "0.00", f: `IF(C${R}="Deposito",D${R},IF(C${R}="Prelievo",-D${R},-D${R}+IF(F${R}="Presa",G${R},0)))` });
+      put(r, 10, { t: "n", v: bal, z: "0.00", f: `SUM(J$2:J${R})` });
+      put(r, 11, { t: "n", v: e.t });
+      if (e.auto) put(r, 13, { t: "s", v: "sì" });
+    });
+    ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(rows.length, 1), c: HEAD.length - 1 } });
+    ws["!cols"] = [14, 12, 11, 10, 8, 10, 10, 26, 44, 16, 16, 16, 16, 7].map(w => ({ wch: w }));
+    ws["!freeze"] = { xSplit: 0, ySplit: 1 };
+    const help = XLSX.utils.aoa_to_sheet([
+      ["ComboGesss — come modificare questo file a mano"],
+      [""],
+      ["Una riga = un'operazione. Puoi aggiungere, cambiare o cancellare righe nel foglio «Conto»."],
+      ["Data: gg/mm/aaaa."],
+      ["Tipo: Schedina, Deposito oppure Prelievo."],
+      ["Importo: euro puntati (Schedina) o importo del movimento (Deposito/Prelievo)."],
+      ["Quota: facoltativa, solo per le schedine."],
+      ["Esito (solo Schedina): In corso, Presa oppure Persa."],
+      ["Vincita: incasso totale, solo se l'esito è Presa (se vuota viene calcolata Importo × Quota)."],
+      ["ID: lascialo vuoto sulle righe nuove, lo assegna l'app."],
+      ["Le colonne «calcolato», «Eventi» e quelle «non modificare» non vanno toccate: l'app le ricalcola."],
+      ["Se una riga ha un errore (data, tipo, importo...) l'app non sovrascrive il file e ti dice quale riga correggere."]
+    ]);
+    help["!cols"] = [{ wch: 110 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Conto");
+    XLSX.utils.book_append_sheet(wb, help, "Istruzioni");
+    return wb;
+  }
+  const buildBytes = () => new Uint8Array(XLSX.write(buildWorkbook(), { type: "array", bookType: "xlsx" }));
+
+  /* --- Lettura del file Excel (tollera modifiche manuali) --- */
+  function parseDateCell(v) {
+    if (typeof v === "number" && v > 20000) { const o = XLSX.SSF.parse_date_code(v); if (o) return { y: o.y, m: o.m, d: o.d }; }
+    const s = String(v).trim();
+    let m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);
+    if (m) { let y = +m[3]; if (y < 100) y += 2000; return { d: +m[1], m: +m[2], y }; }
+    m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return { y: +m[1], m: +m[2], d: +m[3] };
+    return null;
+  }
+  function parseWorkbook(bytes) {
+    const out = { entries: [], errors: [], generated: 0 };
+    let wb;
+    try { wb = XLSX.read(bytes, { type: "array" }); } catch (e) { out.errors.push("il file non è un Excel valido"); return out; }
+    const ws = wb.Sheets["Conto"] || wb.Sheets[wb.SheetNames[0]];
+    if (!ws) { out.errors.push("foglio «Conto» non trovato"); return out; }
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: true, blankrows: true });
+    const hdr = (aoa[0] || []).map(h => String(h).trim().toLowerCase());
+    const ix = n => hdr.indexOf(n.toLowerCase());
+    const C = { id: ix("ID"), data: ix("Data"), tipo: ix("Tipo"), imp: ix("Importo"), quota: ix("Quota"), esito: ix("Esito"), vin: ix("Vincita"), nota: ix("Nota"), t: ix("Creato (non modificare)"), legs: ix("Eventi JSON (non modificare)"), auto: ix("Auto") };
+    if (C.data < 0 || C.tipo < 0 || C.imp < 0) { out.errors.push("mancano le colonne Data / Tipo / Importo nella prima riga"); return out; }
+    const seen = new Set();
+    const now = Date.now();
+    for (let i = 1; i < aoa.length; i++) {
+      const row = aoa[i], g = k => (k >= 0 && row[k] !== undefined) ? row[k] : "";
+      const R = "riga " + (i + 1);
+      if (String(g(C.data)).trim() === "" && String(g(C.tipo)).trim() === "" && String(g(C.imp)).trim() === "") continue; // riga vuota o solo formule
+      const dt = parseDateCell(g(C.data));
+      if (!dt || !(dt.y >= 2000 && dt.y <= 2100)) { out.errors.push(R + ": data non valida"); continue; }
+      const chk = new Date(dt.y, dt.m - 1, dt.d);
+      if (chk.getMonth() !== dt.m - 1 || chk.getDate() !== dt.d) { out.errors.push(R + ": data non valida"); continue; }
+      const ts = String(g(C.tipo)).trim().toLowerCase();
+      const type = ts.startsWith("dep") ? "deposito" : ts.startsWith("prel") ? "prelievo" : ts.startsWith("sched") ? "schedina" : null;
+      if (!type) { out.errors.push(R + ": Tipo non riconosciuto (usa Schedina, Deposito o Prelievo)"); continue; }
+      const amount = num(g(C.imp));
+      if (!(amount > 0)) { out.errors.push(R + ": importo non valido"); continue; }
+      let id = String(g(C.id)).trim();
+      if (!id || seen.has(id)) { id = uid(); out.generated++; }
+      seen.add(id);
+      let t = num(g(C.t));
+      if (!(t > 0)) t = now + i;
+      const e = { id, t, type, d: dt.d, m: dt.m, y: dt.y, amount: r2(amount), note: String(g(C.nota)).trim() };
+      if (type === "schedina") {
+        const odd = num(g(C.quota));
+        e.odd = odd >= 1.01 ? r2(odd) : null;
+        const rs = String(g(C.esito)).trim().toLowerCase();
+        if (!rs || rs.startsWith("in c") || rs.startsWith("aper") || rs === "open") e.result = "open";
+        else if (rs.startsWith("pres") || rs.startsWith("vint") || rs.startsWith("vinc") || rs === "won") e.result = "won";
+        else if (rs.startsWith("pers") || rs === "lost") e.result = "lost";
+        else { out.errors.push(R + ": Esito non riconosciuto (usa In corso, Presa o Persa)"); continue; }
+        e.payout = 0;
+        if (e.result === "won") {
+          let p = num(g(C.vin));
+          if (!(p > 0) && e.odd) p = e.amount * e.odd;
+          if (!(p > 0)) { out.errors.push(R + ": schedina Presa senza Vincita né Quota"); continue; }
+          e.payout = r2(p);
+        }
+        const lj = String(g(C.legs)).trim();
+        if (lj.startsWith("[")) { try { const L = JSON.parse(lj); if (Array.isArray(L) && L.length) e.legs = L; } catch (_) {} }
+        if (/^(s|y|1|true)/i.test(String(g(C.auto)).trim())) e.auto = true;
+      }
+      out.entries.push(e);
+    }
+    return out;
+  }
+
+  /* --- API GitHub (Contents) --- */
+  const apiUrl = c => "https://api.github.com/repos/" + c.repo + "/contents/" + c.path.split("/").map(encodeURIComponent).join("/");
+  const hdrs = () => ({ "Accept": "application/vnd.github+json", "Authorization": "Bearer " + token(), "X-GitHub-Api-Version": "2022-11-28" });
+  function httpMsg(s) {
+    if (s === 401) return "Token non valido o scaduto";
+    if (s === 403) return "Il token non ha il permesso Contents: Read and write su questo repository";
+    if (s === 404) return "Repository, branch o file non trovato (controlla repo e permessi del token)";
+    return "Errore GitHub " + s;
+  }
+  async function ghGet(c) {
+    const u = apiUrl(c) + "?ref=" + encodeURIComponent(c.branch) + "&t=" + Date.now();
+    const r = await fetch(u, { headers: hdrs(), cache: "no-store" });
+    if (r.status === 404) return { missing: true };
+    if (!r.ok) throw new Error(httpMsg(r.status));
+    const j = await r.json();
+    let bytes;
+    if (j.content && j.encoding === "base64") bytes = bytesFromB64(j.content);
+    else {
+      const r2 = await fetch(u, { headers: Object.assign({}, hdrs(), { Accept: "application/vnd.github.raw+json" }), cache: "no-store" });
+      if (!r2.ok) throw new Error(httpMsg(r2.status));
+      bytes = new Uint8Array(await r2.arrayBuffer());
+    }
+    return { sha: j.sha, bytes };
+  }
+  async function ghPut(c, bytes, sha) {
+    const d = new Date();
+    const body = { message: "Conto: aggiornamento da app " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()), content: b64FromBytes(bytes), branch: c.branch };
+    if (sha) body.sha = sha;
+    const r = await fetch(apiUrl(c), { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, hdrs()), body: JSON.stringify(body) });
+    if (r.status === 409 || r.status === 422) { const e = new Error("Il file su GitHub è cambiato nel frattempo (o il branch non esiste)"); e.conflict = true; throw e; }
+    if (!r.ok) throw new Error(httpMsg(r.status));
+    const j = await r.json();
+    return j.content.sha;
+  }
+
+  /* --- Logica di sincronizzazione --- */
+  function schedulePush(ms) {
+    if (!token()) return;
+    clearTimeout(SY.timer);
+    status("pending", "Modifiche in attesa di essere salvate su GitHub…");
+    SY.timer = setTimeout(() => sync(false), ms || 2500);
+  }
+  async function doPush(c, sha, local) {
+    const nsha = await ghPut(c, buildBytes(), sha);
+    setMeta({ sha: nsha, hash: hash(canon(local)) });
+    SY.retries = 0;
+    status("ok", okMsg());
+  }
+  async function adopt(c, remote, p) {
+    storeRaw(p.entries);
+    setMeta({ sha: remote.sha, hash: hash(canon(p.entries)) });
+    if (root && root.isConnected) refresh();
+    if (p.generated) await doPush(c, remote.sha, p.entries); // scrive gli ID alle righe aggiunte a mano
+    else status("ok", okMsg());
+  }
+  async function pushFlow(c, remote, p, local, interactive) {
+    if (!local.length && p.entries.length) {
+      if (!interactive) { status("warn", "Il Conto di questo dispositivo è vuoto ma su GitHub ci sono " + p.entries.length + " voci: premi «Sincronizza» per scegliere."); return; }
+      if (!confirm("Il Conto di questo dispositivo è vuoto, ma il file su GitHub contiene " + p.entries.length + " voci.\n\nOK = svuota anche il file su GitHub\nAnnulla = ripristina le voci da GitHub")) { await adopt(c, remote, p); return; }
+    }
+    await doPush(c, remote.sha, local);
+  }
+  async function conflict(c, remote, p, local, interactive) {
+    if (!interactive) { status("warn", "Il file su GitHub e il Conto di questo dispositivo sono diversi: premi «Sincronizza» per scegliere quale tenere."); return; }
+    if (confirm("Il file Excel su GitHub (" + p.entries.length + " voci) è diverso dal Conto di questo dispositivo (" + local.length + " voci).\n\nOK = usa il file di GitHub (le modifiche non sincronizzate di questo dispositivo andranno perse)\nAnnulla = scegli di tenere questo dispositivo")) { await adopt(c, remote, p); return; }
+    if (confirm("Sovrascrivere il file Excel su GitHub con i dati di questo dispositivo?")) await doPush(c, remote.sha, local);
+    else status("warn", "Sincronizzazione sospesa: premi «Sincronizza» per scegliere quale versione tenere.");
+  }
+
+  async function sync(interactive) {
+    if (SY.busy) { SY.again = true; return; }
+    if (!window.XLSX) { status("err", "Libreria Excel non disponibile"); return; }
+    if (!token()) { status("off", "Salvataggio su GitHub non attivo: inserisci il token in Impostazioni → Aggiornamento dati."); return; }
+    clearTimeout(SY.timer);
+    SY.busy = true; SY.last = Date.now();
+    status("busy", "Sincronizzazione con GitHub…");
+    try {
+      const c = cfg(), local = load(), lh = hash(canon(local)), m = meta();
+      const remote = await ghGet(c);
+      if (remote.missing) {
+        await doPush(c, undefined, local); // il file non esiste ancora: lo crea
+      } else {
+        const p = parseWorkbook(remote.bytes);
+        if (p.errors.length) {
+          status("err", "Excel su GitHub da correggere — " + p.errors[0] + (p.errors.length > 1 ? " (+" + (p.errors.length - 1) + " altri errori)" : "") + ". Finché non lo correggi non sovrascrivo nulla.");
+        } else {
+          const rh = hash(canon(p.entries));
+          const remoteChanged = !m || m.sha !== remote.sha;
+          const localDirty = !m || m.hash !== lh;
+          if (!p.generated && rh === lh) { setMeta({ sha: remote.sha, hash: lh }); status("ok", okMsg()); }
+          else if (remoteChanged) {
+            if (!localDirty || (!m && !local.length)) await adopt(c, remote, p);
+            else await conflict(c, remote, p, local, interactive);
+          }
+          else if (localDirty) await pushFlow(c, remote, p, local, interactive);
+          else if (p.generated) await doPush(c, remote.sha, local);
+          else status("ok", okMsg());
+        }
+      }
+    } catch (e) {
+      if (e && e.conflict && SY.retries < 2) { SY.retries++; SY.again = true; status("busy", "File cambiato su GitHub, riprovo…"); }
+      else if (e instanceof TypeError) status("warn", "Rete non disponibile: le modifiche restano su questo dispositivo e verranno inviate appena possibile.");
+      else status("err", (e && e.message) || "Errore di sincronizzazione");
+    } finally {
+      SY.busy = false;
+      if (SY.again) { SY.again = false; setTimeout(() => sync(false), 800); }
+    }
+  }
+
+  function syncBarHtml() {
+    const c = cfg();
+    const link = "https://github.com/" + c.repo + "/blob/" + c.branch + "/" + c.path;
+    return `
+      <div class="cg-card ct-sync">
+        <div class="ct-sync-top">
+          <div id="ct-sync-msg" class="ct-sync-msg" data-k="${SY.kind}">${esc((ICON[SY.kind] || "") + " " + (SY.msg || "Controllo GitHub…"))}</div>
+          <div class="ct-sync-btns">
+            <button class="cg-btn ct-mini" data-ct="sync" type="button">☁️ Sincronizza</button>
+            <a class="cg-btn ct-mini" href="${esc(link)}" target="_blank" rel="noopener" style="text-decoration:none">📄 Apri su GitHub</a>
+          </div>
+        </div>
+        <details class="ct-det"><summary>⚙️ Dove viene salvato il file Excel</summary>
+          <div class="cg-set">
+            <label>Repository<input id="ct-gh-repo" type="text" value="${esc(c.repo)}" placeholder="utente/repo"></label>
+            <label>Percorso file<input id="ct-gh-path" type="text" value="${esc(c.path)}" placeholder="data/conto.xlsx"></label>
+            <label>Branch<input id="ct-gh-branch" type="text" value="${esc(c.branch)}" placeholder="main"></label>
+          </div>
+          <div class="cg-row"><button class="cg-btn cg-primary ct-mini" data-ct="sync-save" type="button">💾 Salva e sincronizza</button></div>
+          <div class="cg-hint">Il token si inserisce in Impostazioni → Aggiornamento dati e deve avere il permesso <b>Contents: Read and write</b> su questo repository. Se il repo è pubblico, chiunque conosca l'indirizzo può leggere l'Excel: per tenerlo privato usa un repository privato.</div>
+        </details>
+      </div>`;
   }
 
   /* ---------- Stili ---------- */
@@ -401,9 +700,18 @@
     .ct-ab{background:transparent;border:1px solid var(--c,rgba(56,189,248,.35));color:#e6f4ff;border-radius:8px;padding:3px 9px;font-size:calc(11px * var(--cg-fs,1));font-weight:700;cursor:pointer}
     .ct-det{font-size:calc(11px * var(--cg-fs,1));color:#b4d6f2;margin-top:3px}.ct-det summary{cursor:pointer;color:#67e8f9}
     .ct-mini{padding:4px 10px!important;font-size:calc(11px * var(--cg-fs,1))!important}
+    .ct-sync-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+    .ct-sync-msg{font-size:calc(12px * var(--cg-fs,1));color:#b4d6f2;flex:1 1 220px}
+    .ct-sync-msg[data-k=ok]{color:#6ee7b7}.ct-sync-msg[data-k=err]{color:#fca5a5}.ct-sync-msg[data-k=warn]{color:#fcd34d}
+    .ct-sync-btns{display:flex;gap:6px;flex-wrap:wrap}
+    .ct-sync .ct-det{margin-top:10px}
     .ct-empty{text-align:center;color:#86b3d8;font-size:calc(13px * var(--cg-fs,1));padding:22px}
   `;
   document.head.appendChild(st);
 
-  window.CGConto = { render, getSummary, addFromSchedina, fmt };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - SY.last > 20000) sync(false); });
+  const boot = () => setTimeout(() => sync(false), 2000);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+
+  window.CGConto = { render, getSummary, addFromSchedina, fmt, sync, __xlsx: { build: buildWorkbook, parse: parseWorkbook, canon, hash } };
 })();

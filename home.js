@@ -30,6 +30,10 @@
     .cg-grid .cg-tile { grid-column: span 3; }
     .cg-grid .cg-tile[data-go="top3"] { grid-column: 2 / span 4; min-height: 150px; align-items: center; text-align: center; justify-content: center; }
     .cg-grid .cg-tile[data-go="top3"] .cg-ico { margin-bottom: 4px; }
+    .cg-grid .cg-tile[data-act="update"] { grid-column: 1 / -1; min-height: 110px; --c: #38bdf8; }
+    .cg-tile.cg-busy { opacity: .75; cursor: progress; }
+    .cg-tile.cg-busy .cg-ico { animation: cgSpin 1.1s linear infinite; }
+    @keyframes cgSpin { to { transform: rotate(360deg); } }
     body:not(.cg-v-top3) #topAllSection { display: none !important; }
     #topAllSection { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
     .cg-tile { --c: #22d3ee; position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 4px; min-height: 160px; padding: 16px; text-align: left; cursor: pointer; color: #e6f4ff; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: linear-gradient(160deg, color-mix(in srgb, var(--c) 18%, #061634), #031b30 75%); box-shadow: 0 0 22px color-mix(in srgb, var(--c) 18%, transparent); transition: transform .15s, box-shadow .15s; font-family: inherit; }
@@ -65,6 +69,97 @@
   `;
   document.head.appendChild(css);
 
+  /* ---------- Aggiornamento dati via GitHub Actions ---------- */
+  const GH_REPO = "Gesss26/ComboGesss";
+  const GH_WORKFLOW = "update-data.yml";
+  const GH_TOKEN_KEY = "combogesss_gh_token"; // volutamente NON in KEYS: non finisce nei backup
+  const GH_BRANCH_KEY = "combogesss_gh_branch";
+  let updRunning = false;
+
+  function ghToken() { try { return (localStorage.getItem(GH_TOKEN_KEY) || "").trim(); } catch (_) { return ""; } }
+  function ghBranch() { try { return (localStorage.getItem(GH_BRANCH_KEY) || "main").trim() || "main"; } catch (_) { return "main"; } }
+  function ghHeaders(tok) {
+    return { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + tok, "X-GitHub-Api-Version": "2022-11-28" };
+  }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function setUpd(txt) { const e = document.getElementById("cg-s-upd"); if (e) e.textContent = txt; }
+  function setUpdBusy(b) {
+    updRunning = b;
+    const t = document.querySelector('.cg-tile[data-act="update"]');
+    if (t) { t.classList.toggle("cg-busy", b); t.disabled = b; }
+  }
+
+  async function runDataUpdate() {
+    if (updRunning) return;
+    const tok = ghToken();
+    if (!tok) {
+      setUpd("⚠️ Serve il token GitHub: aprilo da Impostazioni");
+      alert("Per aggiornare i dati da qui serve un token GitHub (una sola volta).\nTi porto in Impostazioni → Aggiornamento dati.");
+      nav("impostazioni");
+      return;
+    }
+    setUpdBusy(true);
+    setUpd("Avvio aggiornamento su GitHub…");
+    const base = "https://api.github.com/repos/" + GH_REPO + "/actions/workflows/" + GH_WORKFLOW;
+    const startedAt = Date.now();
+    try {
+      const r = await fetch(base + "/dispatches", {
+        method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" }, ghHeaders(tok)),
+        body: JSON.stringify({ ref: ghBranch() })
+      });
+      if (r.status !== 204) {
+        let msg = "Errore " + r.status;
+        if (r.status === 401) msg = "Token non valido o scaduto";
+        else if (r.status === 403) msg = "Il token non ha il permesso Actions: Read and write";
+        else if (r.status === 404) msg = "Workflow o repository non trovato (controlla il token)";
+        else if (r.status === 422) msg = "Il workflow non ha 'workflow_dispatch' oppure il branch '" + ghBranch() + "' non esiste";
+        setUpd("❌ " + msg);
+        setUpdBusy(false);
+        return;
+      }
+
+      // Attende che il workflow parta e finisca
+      setUpd("⏳ In coda su GitHub…");
+      let run = null;
+      for (let i = 0; i < 72 && !(run && run.status === "completed"); i++) { // max ~6 minuti
+        await sleep(5000);
+        try {
+          const q = await fetch(base + "/runs?event=workflow_dispatch&per_page=5&t=" + Date.now(), { headers: ghHeaders(tok), cache: "no-store" });
+          if (!q.ok) continue;
+          const j = await q.json();
+          const cand = (j.workflow_runs || []).find(x => new Date(x.created_at).getTime() >= startedAt - 60000);
+          if (cand) {
+            run = cand;
+            const sec = Math.round((Date.now() - startedAt) / 1000);
+            setUpd(run.status === "in_progress" ? "⚙️ Aggiornamento in corso… " + sec + "s" : "⏳ In coda su GitHub… " + sec + "s");
+          }
+        } catch (_) { /* rete instabile: riprova al giro dopo */ }
+      }
+
+      if (!run || run.status !== "completed") {
+        setUpd("⌛ Ancora in corso su GitHub: riprova tra poco con 'Aggiorna Dati'");
+        setUpdBusy(false);
+        return;
+      }
+      if (run.conclusion !== "success") {
+        setUpd("❌ Il workflow è terminato con errore (" + run.conclusion + "). Controlla su GitHub → Actions");
+        setUpdBusy(false);
+        return;
+      }
+
+      // Workflow ok: GitHub Pages impiega un attimo a pubblicare i nuovi file
+      for (let s = 30; s > 0; s--) { setUpd("✅ Dati aggiornati. Pubblicazione sul sito… " + s + "s"); await sleep(1000); }
+      setUpd("📥 Ricarico i dati nell'app…");
+      try { if (typeof autoLoadComboGesssData === "function") await autoLoadComboGesssData(true); } catch (_) {}
+      const d = new Date();
+      setUpd("✅ Aggiornato alle " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"));
+    } catch (e) {
+      setUpd("❌ Errore di rete: " + (e && e.message ? e.message : e));
+    }
+    setUpdBusy(false);
+  }
+
   const TILES = [
     { go: "impostazioni", ico: "⚙️", t: "Impostazioni", c: "#a78bfa", sid: "cg-s-imp" },
     { go: "palinsesto", ico: "📅", t: "Palinsesto", c: "#22d3ee", sid: "cg-s-pal" },
@@ -75,10 +170,13 @@
 
   function build() {
     const mk = (id, html) => { const d = document.createElement("section"); d.id = id; d.className = "cg-page"; d.innerHTML = html; document.body.appendChild(d); return d; };
-    mk("cg-home", `<div class="cg-wrap"><div class="cg-hero"><div style="font-size:calc(44px * var(--cg-fs,1))">⚽</div><h1>ComboGesss</h1><p>Statistiche calcio europee 2026/27</p><div id="cg-h-status"></div></div><div class="cg-grid">${TILES.map(x => `<button class="cg-tile" style="--c:${x.c}" data-go="${x.go}"><span class="cg-ico">${x.ico}</span><span class="cg-t">${x.t}</span><span class="cg-s" id="${x.sid}">…</span></button>`).join("")}</div><div class="cg-foot" id="cg-h-foot"></div></div>`);
+    mk("cg-home", `<div class="cg-wrap"><div class="cg-hero"><div style="font-size:calc(44px * var(--cg-fs,1))">⚽</div><h1>ComboGesss</h1><p>Statistiche calcio europee 2026/27</p><div id="cg-h-status"></div></div><div class="cg-grid">${TILES.map(x => `<button class="cg-tile" style="--c:${x.c}" data-go="${x.go}"><span class="cg-ico">${x.ico}</span><span class="cg-t">${x.t}</span><span class="cg-s" id="${x.sid}">…</span></button>`).join("")}<button class="cg-tile" data-act="update" type="button"><span class="cg-ico">🔄</span><span class="cg-t">Aggiorna Dati</span><span class="cg-s" id="cg-s-upd">Scarica gli ultimi dati da GitHub</span></button></div><div class="cg-foot" id="cg-h-foot"></div></div>`);
     mk("cg-conto", `<div class="cg-wrap"><div class="cg-bar"><h2>💰 Conto</h2><button id="cg-lock-now" class="cg-btn" style="margin-left:auto;display:none" type="button">🔒 Blocca</button></div><div id="cg-conto-body"></div></div>`);
     mk("cg-imp", `<div class="cg-wrap"><div class="cg-bar"><h2>⚙️ Impostazioni</h2></div><div id="cg-imp-body"></div></div>`);
-    document.addEventListener("click", ev => { const t = ev.target.closest("[data-go]"); if (t) nav(t.dataset.go); });
+    document.addEventListener("click", ev => {
+      const u = ev.target.closest('[data-act="update"]'); if (u) { runDataUpdate(); return; }
+      const t = ev.target.closest("[data-go]"); if (t) nav(t.dataset.go);
+    });
     $("#cg-lock-now").addEventListener("click", () => { contoUnlocked = false; renderContoProtected(); });
 
     const nb = document.createElement("button");
@@ -209,6 +307,17 @@
       ${window.cgAppearance ? window.cgAppearance.html() : ""}
       ${sched}
       <div class="cg-card"><h3>💾 Dati e backup</h3><div class="cg-row"><button class="cg-btn cg-primary" data-set="export">⬇️ Esporta backup (JSON)</button><button class="cg-btn" data-set="import">⬆️ Importa backup</button><input id="st-file" type="file" accept="application/json,.json" style="display:none"></div><div class="cg-row"><button class="cg-btn cg-danger" data-set="wipe-conto">🗑️ Cancella Conto</button><button class="cg-btn cg-danger" data-set="wipe-sched">🗑️ Cancella schedine salvate</button><button class="cg-btn cg-danger" data-set="wipe-all">⚠️ Cancella tutto</button></div><div class="cg-hint">I dati restano solo su questo dispositivo (localStorage). Esporta un backup prima di cambiare telefono o browser.</div></div>
+      <div class="cg-card"><h3>🔄 Aggiornamento dati (GitHub)</h3>
+        <div class="cg-set">
+          <label>Token GitHub<input id="gh-token" type="password" autocomplete="off" placeholder="${ghToken() ? "Token salvato ✓ (lascia vuoto per tenerlo)" : "github_pat_…"}"></label>
+          <label>Branch<input id="gh-branch" type="text" value="${esc(ghBranch())}"></label>
+        </div>
+        <div class="cg-row">
+          <button class="cg-btn cg-primary" data-set="save-gh">💾 Salva</button>
+          <button class="cg-btn cg-danger" data-set="del-gh">🗑️ Rimuovi token</button>
+        </div>
+        <div class="cg-hint">Serve per il pulsante «Aggiorna Dati» della Home. Su GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → solo il repository ${esc(GH_REPO)} → permessi <b>Actions: Read and write</b> (per «Aggiorna Dati») e <b>Contents: Read and write</b> (per salvare il Conto in Excel). Il token resta solo su questo dispositivo e non viene incluso nei backup.</div>
+      </div>
       <div class="cg-card"><h3>ℹ️ App</h3><div class="cg-hint" style="margin-top:0">${esc((document.getElementById("appVersion") || {}).textContent || "")} · ${esc(((document.getElementById("dataStatusText") || {}).textContent || "").trim().slice(0, 120))}</div><div class="cg-row"><button class="cg-btn" data-set="refresh">🔄 Aggiorna app (svuota cache)</button></div></div>`;
     if (window.cgAppearance) window.cgAppearance.bind($("#cg-imp-body"));
   }
@@ -275,6 +384,19 @@
       contoUnlocked = false;
       alert("Password predefinita ripristinata.");
       renderSettings();
+    }
+    else if (a === "save-gh") {
+      const tk = ($("#gh-token").value || "").trim();
+      const br = ($("#gh-branch").value || "").trim() || "main";
+      try {
+        if (tk) localStorage.setItem(GH_TOKEN_KEY, tk);
+        localStorage.setItem(GH_BRANCH_KEY, br);
+      } catch (_) {}
+      alert(ghToken() ? "Salvato! Ora puoi usare «Aggiorna Dati» dalla Home." : "Branch salvato. Manca ancora il token.");
+      renderSettings();
+    }
+    else if (a === "del-gh") {
+      if (confirm("Rimuovere il token GitHub da questo dispositivo?")) { try { localStorage.removeItem(GH_TOKEN_KEY); } catch (_) {} renderSettings(); }
     }
     else if (a === "export") {
       const data = {}; KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v !== null) data[k] = JSON.parse(v); } catch (_) {} });
