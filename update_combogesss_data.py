@@ -1,4 +1,4 @@
-import json, os, re, time
+import difflib, json, os, re, time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
@@ -88,7 +88,9 @@ def nteam(raw, known):
     for k, orig in known.items():
         kn = _norm(k)
         if kn and n and (kn in n or n in kn): return orig
-    return c
+    norm_map = {_norm(k): orig for k, orig in known.items()}
+    close = difflib.get_close_matches(n, list(norm_map), n=1, cutoff=0.8)
+    return norm_map[close[0]] if close else c
 
 def dl(url, dest):
     try:
@@ -156,10 +158,11 @@ def fetch_softvision(slug, code, known, played):
         parsed = _rows_from_html(r.text)
         today = datetime.now().date()
         out, res, seen = [], [], set()
-        resolved = []
+        resolved, dropped = [], set()
         for date_str, h_raw, a_raw, score in parsed:
             h, a = nteam(h_raw, known), nteam(a_raw, known)
             if known and (h.lower() not in known or a.lower() not in known):
+                dropped.update(x for x in (h, a) if x.lower() not in known)
                 continue   # squadra non di questo campionato -> scarta
             resolved.append((date_str, h, a, score))
         # partite rinviate: compaiono due volte (senza risultato alla data originale, con risultato alla nuova data)
@@ -182,6 +185,8 @@ def fetch_softvision(slug, code, known, played):
                 seen.add(key)
                 out.append({"Div": code, "Date": date_str, "Time": "15:00", "HomeTeam": h, "AwayTeam": a})
         print(f"[SV OK] {code}: {len(parsed)} righe lette, +{len(out)} partite future, +{len(res)} risultati")
+        if dropped:
+            print(f"[SV SKIP] {code}: nomi non riconosciuti (aggiungili ad ALIASES): {sorted(dropped)}")
         if not parsed:
             print(f"[SV WARN] {code}: nessuna riga riconosciuta nella pagina {url} (struttura cambiata?)")
         return out, res
@@ -255,8 +260,8 @@ def main():
             frames.append(df)
             for _, r in df.iterrows():
                 h, a = str(r.get("HomeTeam", "")).strip(), str(r.get("AwayTeam", "")).strip()
-                if h: known[h.lower()] = h
-                if a: known[a.lower()] = a
+                if h and h.lower() != "nan": known[h.lower()] = h
+                if a and a.lower() != "nan": known[a.lower()] = a
                 if pd.notna(r.get("FTHG")) and pd.notna(r.get("FTAG")): played.add((h.lower(), a.lower()))
 
         fut, res = fetch_softvision(sv_slug, code, known, played)
@@ -282,6 +287,9 @@ def main():
     else:
         final_fix = sv_df
     final_fix.to_excel(fix_path, index=False, engine="openpyxl")
+    if "Div" in final_fix.columns:
+        for dv, n in final_fix["Div"].astype(str).str.upper().value_counts().sort_index().items():
+            print(f"[FIX] {dv}: {n} partite future")
     print(f"=== Completato: {len(frames)} leghe, {len(final_fix)} partite future ===")
 
 if __name__ == "__main__":
