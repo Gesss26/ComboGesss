@@ -8,6 +8,7 @@ import requests
 FD_URL = "https://" + "www.football-data.co.uk/"
 SV_URL = "https://" + "giochi.softvision.it/Campionati-Calcio/Calendario/"
 SEASON = "2627"
+SV_SEASON = "16"   # Softvision: Stagione=16 -> 2026/2027
 OUT = "data"
 EURO_XLSX = "all-euro-data-2026-2027.xlsx"
 HDR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -16,12 +17,12 @@ LEAGUES = {
     "I1": ("Italia", "🇮🇹", "Serie A", "Italia/Serie-A"),
     "I2": ("Italia", "🇮🇹", "Serie B", "Italia/Serie-B"),
     "E0": ("Inghilterra", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "Premier League", "Inghilterra/Premiere-League"),
-    "E1": ("Inghilterra", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "Championship", "Inghilterra/Championship"),
+    "E1": ("Inghilterra", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "Championship", "Inghilterra/Inghilterra-I-Divisione"),
     "E2": ("Inghilterra", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "League One", "Inghilterra/League-One"),
     "E3": ("Inghilterra", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "League Two", "Inghilterra/League-Two"),
     "EC": ("Inghilterra", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "National League", "Inghilterra/Conference"),
     "SC0": ("Scozia", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "Premiership", "Scozia/Premier-League"),
-    "SC1": ("Scozia", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "Championship", "Scozia/First-Division"),
+    "SC1": ("Scozia", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "Championship", "Scozia/Scopa-I-Divisione"),
     "SC2": ("Scozia", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "League One", "Scozia/Second-Division"),
     "SC3": ("Scozia", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "League Two", "Scozia/Third-Division"),
     "SP1": ("Spagna", "🇪🇸", "La Liga", "Spagna/Spagna-Liga-1"),
@@ -29,12 +30,12 @@ LEAGUES = {
     "D1": ("Germania", "🇩🇪", "Bundesliga", "Germania/Bundesliga-1"),
     "D2": ("Germania", "🇩🇪", "2. Bundesliga", "Germania/Bundesliga-2"),
     "F1": ("Francia", "🇫🇷", "Ligue 1", "Francia/Le-Championnat"),
-    "F2": ("Francia", "🇫🇷", "Ligue 2", "Francia/Ligue-2"),
+    "F2": ("Francia", "🇫🇷", "Ligue 2", "Francia/Francia-II-Divisione"),
     "N1": ("Paesi Bassi", "🇳🇱", "Eredivisie", "Olanda/Eredivisie"),
     "B1": ("Belgio", "🇧🇪", "Pro League", "Belgio/Jupiler-League"),
-    "P1": ("Portogallo", "🇵🇹", "Liga Portugal", "Portogallo/Superliga"),
+    "P1": ("Portogallo", "🇵🇹", "Liga Portugal", "Portogallo/Super-Liga"),
     "T1": ("Turchia", "🇹🇷", "Super Lig", "Turchia/Super-Lig"),
-    "G1": ("Grecia", "🇬🇷", "Super League", "Grecia/Ethniki-Katigoria"),
+    "G1": ("Grecia", "🇬🇷", "Super League", "Grecia/Souper-Ligka-Ellada"),
 }
 
 ALIASES = {
@@ -73,13 +74,20 @@ def ndate(v):
         return f"{int(m.group(3)):02d}/{int(m.group(2)):02d}/{int(m.group(1)):04d}"
     return s
 
+def _norm(t):
+    return re.sub(r"[^a-z0-9]", "", str(t).lower())
+
 def nteam(raw, known):
     c = str(raw or "").strip()
     low = c.lower()
     if low in ALIASES: return ALIASES[low]
     if low in known: return known[low]
+    n = _norm(c)
     for k, orig in known.items():
-        if k in low or low in k: return orig
+        if _norm(k) == n: return orig
+    for k, orig in known.items():
+        kn = _norm(k)
+        if kn and n and (kn in n or n in kn): return orig
     return c
 
 def dl(url, dest):
@@ -139,7 +147,7 @@ def _rows_from_html(html):
 def fetch_softvision(slug, code, known, played):
     """Ritorna (partite future, risultati giocati non ancora presenti nei dati di football-data.co.uk)."""
     if not slug: return [], []
-    url = urljoin(SV_URL, slug)
+    url = urljoin(SV_URL, slug.rstrip("/") + "/") + f"?Stagione={SV_SEASON}"
     try:
         r = requests.get(url, headers=HDR, timeout=25)
         if r.status_code != 200:
@@ -148,23 +156,30 @@ def fetch_softvision(slug, code, known, played):
         parsed = _rows_from_html(r.text)
         today = datetime.now().date()
         out, res, seen = [], [], set()
+        resolved = []
         for date_str, h_raw, a_raw, score in parsed:
             h, a = nteam(h_raw, known), nteam(a_raw, known)
             if known and (h.lower() not in known or a.lower() not in known):
                 continue   # squadra non di questo campionato -> scarta
+            resolved.append((date_str, h, a, score))
+        # partite rinviate: compaiono due volte (senza risultato alla data originale, con risultato alla nuova data)
+        scored = {(h.lower(), a.lower()) for _, h, a, sc in resolved if sc}
+        for date_str, h, a, score in resolved:
             key = (h.lower(), a.lower())
             if key in played or key in seen: continue
-            seen.add(key)
+            if score is None and key in scored: continue   # c'è già la riga col risultato
             if score:
                 try:
                     d = datetime.strptime(date_str, "%d/%m/%Y").date()
                 except ValueError:
                     continue
                 if d > today: continue            # un risultato con data futura è un errore di lettura
+                seen.add(key)
                 hg, ag = score
                 res.append({"Div": code, "Date": date_str, "Time": "", "HomeTeam": h, "AwayTeam": a,
                             "FTHG": hg, "FTAG": ag, "FTR": "H" if hg > ag else ("A" if hg < ag else "D")})
             else:
+                seen.add(key)
                 out.append({"Div": code, "Date": date_str, "Time": "15:00", "HomeTeam": h, "AwayTeam": a})
         print(f"[SV OK] {code}: {len(parsed)} righe lette, +{len(out)} partite future, +{len(res)} risultati")
         if not parsed:
