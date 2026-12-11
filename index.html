@@ -685,6 +685,11 @@
         <span id="topAllLabelToday" class="transition">📅 Oggi</span>
         <button id="topAllSwitch" type="button" role="switch" aria-checked="false" aria-label="Oggi / Giornata" onclick="setTopAllMode(topAllMode() === 'today' ? 'round' : 'today')" class="view-switch"></button>
         <span id="topAllLabelRound" class="transition">🗓️ Giornata</span>
+        <span id="topAllSrc" role="group" aria-label="Modello di probabilità" style="display:inline-flex;gap:4px;padding-left:10px;border-left:1px solid rgba(100,116,139,.45)">
+          <button type="button" data-src="real" onclick="setTopAllSrc('real')" style="padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer">Reali</button>
+          <button type="button" data-src="dixon" onclick="setTopAllSrc('dixon')" style="padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer">Dixon-Cole</button>
+          <button type="button" data-src="both" onclick="setTopAllSrc('both')" style="padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer">Entrambi</button>
+        </span>
         <button type="button" onclick="window.cgGoHome && window.cgGoHome()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
           🏠 Torna alla Home
         </button>
@@ -2455,7 +2460,7 @@
   <script>
   /* ===== Top 3 All: per ogni campionato le 3 partite con 12+Under 4,5 più alta ===== */
   (function () {
-    var topAll = { open: false, mode: "today" };
+    var topAll = { open: false, mode: "today", src: "both" };
     var DEFAULT_KEY = "Combo DC+Under|12+Under4,5";
     var sel = {}; sel[DEFAULT_KEY] = true;
     var chipKeys = [];
@@ -2473,6 +2478,31 @@
       var lt = document.getElementById("topAllLabelToday"), lr = document.getElementById("topAllLabelRound");
       if (lt) lt.className = "transition " + (round ? "text-slate-500" : "text-cyan-300");
       if (lr) lr.className = "transition " + (round ? "text-cyan-300" : "text-slate-500");
+      document.querySelectorAll("#topAllSrc button").forEach(function (b) {
+        var on = b.dataset.src === topAll.src;
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        b.style.background = on ? "rgba(250,204,21,.22)" : "rgba(71,85,105,.35)";
+        b.style.color = on ? "#facc15" : "#94a3b8";
+        b.style.border = on ? "1px solid rgba(250,204,21,.8)" : "1px solid rgba(100,116,139,.45)";
+      });
+    }
+
+    function rowHtml(x, i, code, tagHtml) {
+      var m = x.m, when = [m.date, m.time].filter(Boolean).join(" • ");
+      var medals = ["🥇", "🥈", "🥉"], sc = [];
+      if (topAll.src !== "dixon") sc.push("Reali " + fmt(x.re));
+      if (topAll.src !== "real") sc.push("Dixon-Cole " + fmt(x.dx));
+      return '<div role="button" tabindex="0" onclick="cgTopAllOpenMatch(\'' + code + '\',\'' + esc(m.id) + '\')" '
+        + 'onkeydown="if(event.key===\'Enter\'){cgTopAllOpenMatch(\'' + code + '\',\'' + esc(m.id) + '\')}" '
+        + 'style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:rgba(2,8,23,.6);border:1px solid rgba(100,116,139,.35)">'
+        + '<span style="font-size:18px">' + medals[i] + '</span>'
+        + '<span style="flex:1;min-width:0">'
+        + (tagHtml ? '<span style="display:flex;align-items:center;gap:5px;font-size:10px;font-weight:700;color:#67e8f9;margin-bottom:1px">' + tagHtml + '</span>' : '')
+        + '<span style="display:block;font-size:13px;font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.home) + ' <span style="color:#64748b;font-weight:400">vs</span> ' + esc(m.away) + '</span>'
+        + '<span style="display:block;font-size:10px;color:#94a3b8">' + esc(when || "—") + ' • ' + sc.join(' • ') + '</span>'
+        + '</span>'
+        + '<span style="text-align:right"><span style="display:block;font-size:17px;font-weight:800;color:' + color(x.best) + '">' + fmt(x.best) + '</span>'
+        + '<span style="display:block;font-size:9px;color:#fbbf24;font-weight:700">' + esc(x.label) + '</span></span></div>';
     }
 
     function renderChips(chips) {
@@ -2516,7 +2546,8 @@
         var d = String(r.Div || r.DivCode || "").trim().toUpperCase();
         if (d) divs[d] = 1;
       });
-      var html = "", shown = 0, total = 0, chips = {};
+      var html = "", shown = 0, total = 0, chips = {}, all = [];
+      var useSrc = { real: topAll.src !== "dixon", dixon: topAll.src !== "real" };
       NATIONS.forEach(function (n) {
         n.leagues.forEach(function (lg) {
           if (!divs[lg.code]) return;
@@ -2536,7 +2567,7 @@
               (c[src] || []).forEach(function (it) {
                 var k = keyOf(it);
                 if (!chips[k]) chips[k] = { label: it.label, family: it.family };
-                if (!sel[k]) return;
+                if (!sel[k] || !useSrc[src]) return;
                 byKey[k] = byKey[k] || { label: it.label, re: null, dx: null };
                 byKey[k][src === "real" ? "re" : "dx"] = Number(it.pct);
                 var v = Number(it.pct);
@@ -2549,37 +2580,37 @@
           }).filter(Boolean).sort(function (a, b) { return b.best - a.best || matchSortKey(a.m) - matchSortKey(b.m); });
           if (!scored.length) return;
           shown++; total += Math.min(3, scored.length);
-          var medals = ["🥇", "🥈", "🥉"];
+          scored.forEach(function (x) { all.push({ x: x, code: lg.code, n: n, lg: lg }); });
           html += '<div class="glass-card rounded-2xl p-3.5" style="display:flex;flex-direction:column;gap:8px">'
             + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:800;color:#fff;font-size:14px">'
             + '<span style="display:flex;align-items:center;gap:6px">' + renderFlagBadge(n, "w-5 h-3.5") + '<span>' + esc(lg.name) + '</span></span>'
             + '<span style="font-size:10px;font-weight:600;color:#94a3b8">' + esc(roundLabel || n.name) + '</span></div>'
-            + scored.slice(0, 3).map(function (x, i) {
-              var m = x.m, when = [m.date, m.time].filter(Boolean).join(" • ");
-              return '<div role="button" tabindex="0" onclick="cgTopAllOpenMatch(\'' + lg.code + '\',\'' + esc(m.id) + '\')" '
-                + 'onkeydown="if(event.key===\'Enter\'){cgTopAllOpenMatch(\'' + lg.code + '\',\'' + esc(m.id) + '\')}" '
-                + 'style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:rgba(2,8,23,.6);border:1px solid rgba(100,116,139,.35)">'
-                + '<span style="font-size:18px">' + medals[i] + '</span>'
-                + '<span style="flex:1;min-width:0">'
-                + '<span style="display:block;font-size:13px;font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.home) + ' <span style="color:#64748b;font-weight:400">vs</span> ' + esc(m.away) + '</span>'
-                + '<span style="display:block;font-size:10px;color:#94a3b8">' + esc(when || "—") + ' • Reali ' + fmt(x.re) + ' • Dixon-Cole ' + fmt(x.dx) + '</span>'
-                + '</span>'
-                + '<span style="text-align:right"><span style="display:block;font-size:17px;font-weight:800;color:' + color(x.best) + '">' + fmt(x.best) + '</span>'
-                + '<span style="display:block;font-size:9px;color:#fbbf24;font-weight:700">' + esc(x.label) + '</span></span></div>';
-            }).join("")
+            + scored.slice(0, 3).map(function (x, i) { return rowHtml(x, i, lg.code, ""); }).join("")
             + '</div>';
         });
       });
       renderChips(chips);
+      if (all.length) {
+        all.sort(function (p, q) { return q.x.best - p.x.best || matchSortKey(p.x.m) - matchSortKey(q.x.m); });
+        html = '<div class="glass-card rounded-2xl p-3.5" style="display:flex;flex-direction:column;gap:8px;border:1px solid rgba(250,204,21,.55)">'
+          + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:800;color:#fff;font-size:14px">'
+          + '<span>🌍 Top 3 Miste</span>'
+          + '<span style="font-size:10px;font-weight:600;color:#94a3b8">tutti i campionati</span></div>'
+          + all.slice(0, 3).map(function (e, i) {
+            return rowHtml(e.x, i, e.code, renderFlagBadge(e.n, "w-4 h-3") + '<span>' + esc(e.lg.name) + '</span>');
+          }).join("")
+          + '</div>' + html;
+      }
       var sub = document.getElementById("topAllSubtitle");
       if (sub) sub.textContent = (topAll.mode === "today" ? "Partite di oggi (" + today + ")" : "Giornata corrente di ogni campionato")
-        + " • " + shown + " campionati • " + total + " partite • solo partite non ancora giocate • ordinate per % più alta tra Reali e Dixon-Cole";
+        + " • " + shown + " campionati • " + total + " partite • solo partite non ancora giocate • ordinate per % più alta (" + (topAll.src === "real" ? "solo Reali" : topAll.src === "dixon" ? "solo Dixon-Cole" : "massimo tra Reali e Dixon-Cole") + ")";
       root.innerHTML = html || '<div class="glass-card rounded-xl p-6 text-center text-sm text-slate-400" style="grid-column:1/-1">'
         + (topAll.mode === "today" ? (Object.keys(sel).length ? "Oggi non ci sono partite da giocare nei campionati caricati." : "Seleziona almeno una giocata.") : (Object.keys(sel).length ? "Nessuna partita da giocare nella giornata corrente." : "Seleziona almeno una giocata.")) + '</div>';
     }
 
     window.topAllMode = function () { return topAll.mode; };
     window.setTopAllMode = function (mode) { topAll.mode = mode === "round" ? "round" : "today"; render(); };
+    window.setTopAllSrc = function (src) { topAll.src = (src === "real" || src === "dixon") ? src : "both"; render(); };
     window.renderTopAll = render;
     window.toggleTopAll = function (open) {
       topAll.open = typeof open === "boolean" ? open : !topAll.open;
