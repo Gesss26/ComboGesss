@@ -808,6 +808,28 @@
       return rounds[rounds.length - 1].roundNumber;
     }
 
+    /* ---- Categoria "Partite di Oggi" ---- */
+    const TODAY_ID = "__oggi__";
+    const TODAY_ORDER = ["Italia", "Francia", "Spagna", "Germania", "Inghilterra"];
+    function isTodayMode() { return state.selectedCountry === TODAY_ID; }
+    function getTodayMatches() {
+      const t = getTodayStr();
+      const out = [];
+      for (const id of TODAY_ORDER) {
+        const n = NATIONS.find(x => x.id === id);
+        if (!n) continue;
+        for (const lg of n.leagues) {
+          const ms = [];
+          for (const r of (state.roundsByLeague[lg.code] || [])) {
+            for (const m of r.matches) if (m.date === t) ms.push({ ...m, _lg: lg.code });
+          }
+          ms.sort((a, b) => matchSortKey(a) - matchSortKey(b));
+          out.push(...ms);
+        }
+      }
+      return out;
+    }
+
     function getTodayStr() {
       const d = new Date();
       return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
@@ -930,12 +952,12 @@
       return `<div class="cg-wx" data-home="${esc(m.home)}" data-date="${esc(m.date)}" data-time="${esc(m.time)}"></div>`;
     }
     function renderFormazioniSlot(m) {
-      if (state.selectedLeagueCode !== "I1") return "";   // formazioni fantacalcio.it: solo Serie A
+      if ((m._lg || state.selectedLeagueCode) !== "I1") return "";   // formazioni fantacalcio.it: solo Serie A
       const esc = v => String(v == null ? "" : v).replace(/"/g, "&quot;");
       return `<div class="cg-fz" data-home="${esc(m.home)}" data-away="${esc(m.away)}"></div>`;
     }
     function renderGoalLine(m) {
-      const g = cgTeamGoalInfo(state.selectedLeagueCode, m.home, m.away);
+      const g = cgTeamGoalInfo(m._lg || state.selectedLeagueCode, m.home, m.away);
       if (!g || (!g.home && !g.away)) return "";
       const f = v => (v === null || v === undefined) ? "—" : v.toFixed(2);
       const side = (t, xg) => t
@@ -1651,7 +1673,26 @@
       const summary = document.getElementById("countriesSummaryLabel");
       if (summary) summary.textContent = `${NATIONS.length} paesi`;
 
-      container.innerHTML = NATIONS.map(nation => {
+      const todayActive = isTodayMode();
+      const todayCount = getTodayMatches().length;
+      const todayBtn = `
+          <button
+            type="button"
+            onclick="selectCountry('${TODAY_ID}')"
+            class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl border text-left transition ${
+              todayActive
+                ? "bg-cyan-500/15 border-cyan-400/50 text-white shadow-lg shadow-cyan-950/30"
+                : "glass-card text-slate-200 hover:border-slate-600"
+            }"
+          >
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-7 h-5 inline-flex items-center justify-center text-base leading-none">📅</span>
+              <span class="font-semibold text-sm truncate">Partite di Oggi</span>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">${todayCount}</span>
+            </div>
+            <span class="text-xs shrink-0 ${todayActive ? "text-cyan-300" : "text-slate-500"}">▶</span>
+          </button>`;
+      container.innerHTML = todayBtn + NATIONS.map(nation => {
         const active = nation.id === state.selectedCountry;
         return `
           <button
@@ -1674,6 +1715,34 @@
     }
 
     function renderLeagues() {
+      if (isTodayMode()) {
+        document.getElementById("selectedCountryBadge").innerHTML = `<span>📅 Oggi ${getTodayStr()}</span>`;
+        const today = getTodayMatches();
+        const cont = document.getElementById("leaguesList");
+        const rows = [];
+        for (const id of TODAY_ORDER) {
+          const n = NATIONS.find(x => x.id === id);
+          if (!n) continue;
+          for (const lg of n.leagues) {
+            const c = today.filter(x => x._lg === lg.code).length;
+            if (!c) continue;
+            rows.push(`
+              <button type="button" onclick="selectLeague('${lg.code}')" class="w-full p-3.5 rounded-xl border text-left transition glass-card text-slate-200 hover:border-slate-600">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 text-cyan-300">
+                    ${renderFlagBadge(n, "w-4 h-3")}
+                    <span>${lg.tier}</span>
+                  </span>
+                  <span class="text-[11px] text-slate-400">${c} oggi</span>
+                </div>
+                <div class="font-bold text-base">${lg.name}</div>
+              </button>`);
+          }
+        }
+        cont.innerHTML = rows.length ? rows.join("")
+          : `<div class="glass-card rounded-xl p-4 text-sm text-slate-400">Nessuna partita oggi nei campionati di Italia, Francia, Spagna, Germania e Inghilterra.</div>`;
+        return;
+      }
       const nation = NATIONS.find(n => n.id === state.selectedCountry) || NATIONS[0];
       document.getElementById("selectedCountryBadge").innerHTML =
         `${renderFlagBadge(nation, "w-5 h-3.5")} <span>${nation.name}</span>`;
@@ -1736,11 +1805,16 @@
     }
 
     function renderMatches() {
+      const todayMode = isTodayMode();
       const meta = getLeagueMeta(state.selectedLeagueCode);
-      const rounds = state.roundsByLeague[state.selectedLeagueCode] || [];
+      const rounds = todayMode ? [] : (state.roundsByLeague[state.selectedLeagueCode] || []);
       const roundObj = rounds.find(r => r.roundNumber === state.selectedRound) || rounds[0];
+      const roundCtl = document.getElementById("roundSelect").parentElement;
+      if (roundCtl) roundCtl.style.display = todayMode ? "none" : "";
 
-      document.getElementById("currentLeagueTitle").innerHTML = `
+      if (todayMode) {
+        document.getElementById("currentLeagueTitle").innerHTML = `<span>📅 Partite di Oggi</span><span class="text-xs font-normal text-slate-400">(${getTodayStr()})</span>`;
+      } else document.getElementById("currentLeagueTitle").innerHTML = `
         ${renderFlagBadge(meta.nation, "w-6 h-4")}
         <span>${meta.name}</span>
         <span class="inline-flex items-center gap-1.5 text-xs font-normal text-slate-400">
@@ -1753,35 +1827,47 @@
         `<option value="${r.roundNumber}" ${r.roundNumber === (roundObj && roundObj.roundNumber) ? "selected" : ""}>${r.label}</option>`
       ).join("");
 
-      let matches = roundObj ? [...roundObj.matches] : [];
-      if (state.viewMode === "chrono") {
-        matches.sort((a, b) => matchSortKey(a) - matchSortKey(b));
-      } else {
-        matches.sort((a, b) => b.diffForm - a.diffForm);
+      let matches = todayMode ? getTodayMatches() : (roundObj ? [...roundObj.matches] : []);
+      if (!todayMode) {
+        if (state.viewMode === "chrono") {
+          matches.sort((a, b) => matchSortKey(a) - matchSortKey(b));
+        } else {
+          matches.sort((a, b) => b.diffForm - a.diffForm);
+        }
       }
       if (typeof window.cgFilterMatches === "function") matches = window.cgFilterMatches(matches);
       updateViewSwitchUI();
       const orderLabel = state.viewMode === "chrono" ? "ordine cronologico" : "differenza di forma";
       const todayStr = getTodayStr();
-      document.getElementById("currentLeagueSubtitle").textContent =
-        `${roundObj ? roundObj.label : "Giornata"} • ${matches.length} partite • ${orderLabel} • Clicca una card per le statistiche`;
+      document.getElementById("currentLeagueSubtitle").textContent = todayMode
+        ? `${matches.length} partite • Italia, Francia, Spagna, Germania, Inghilterra • Clicca una card per le statistiche`
+        : `${roundObj ? roundObj.label : "Giornata"} • ${matches.length} partite • ${orderLabel} • Clicca una card per le statistiche`;
 
       const listEl = document.getElementById("matchesList");
       if (!matches.length) {
-        listEl.innerHTML = `<div class="glass-card rounded-xl p-6 text-center text-sm text-slate-400">Nessuna partita disponibile per questa giornata.</div>`;
+        listEl.innerHTML = `<div class="glass-card rounded-xl p-6 text-center text-sm text-slate-400">${todayMode ? "Nessuna partita oggi." : "Nessuna partita disponibile per questa giornata."}</div>`;
         return;
       }
 
+      let prevLg = null;
       listEl.innerHTML = matches.map(m => {
+        const lgCode = m._lg || state.selectedLeagueCode;
+        const mm = getLeagueMeta(lgCode);
+        let groupHead = "";
+        if (todayMode && lgCode !== prevLg) {
+          prevLg = lgCode;
+          const cnt = matches.filter(x => x._lg === lgCode).length;
+          groupHead = `<div class="flex items-center gap-2 pt-2 text-xs font-bold uppercase tracking-wider text-cyan-300">${renderFlagBadge(mm.nation, "w-5 h-3.5")}<span>${mm.country} • ${mm.name}</span><span class="text-slate-500 font-normal normal-case">${cnt} partite</span></div>`;
+        }
         const dateTimeStr = [m.date, m.time].filter(Boolean).join(" • ");
         const isDiffBomb = clampPct(m.diffForm) >= 90;
         const isToday = m.date === todayStr;
         const hasResult = !!m.ftResult;
         const isPlayed = hasResult || isPastDate(m.date);
         const picks = (typeof window.computeMatchTopPicks === "function")
-          ? window.computeMatchTopPicks(m, state.selectedLeagueCode, state.resultsRows)
+          ? window.computeMatchTopPicks(m, lgCode, state.resultsRows)
           : { real: [], dixon: [] };
-        return `
+        return groupHead + `
           <div
             onclick="openMatchStats('${m.id}')"
             role="button"
@@ -1793,7 +1879,7 @@
               ${renderWeatherSlot(m)}
               <div class="text-left w-full">
                 <div class="flex items-center gap-2 text-sm font-bold text-white">
-                  ${renderFlagBadge(meta.nation, "w-4 h-3")}
+                  ${renderFlagBadge(mm.nation, "w-4 h-3")}
                   ${window.cgStar ? cgStar(m.home) : ""}<span>${m.home}</span>
                   <span class="text-slate-500 font-normal">vs</span>
                   ${window.cgStar ? cgStar(m.away) : ""}<span>${m.away}</span>
@@ -1844,8 +1930,13 @@
     }
 
     function openMatchStats(matchId) {
-      const meta = getLeagueMeta(state.selectedLeagueCode);
-      const rounds = state.roundsByLeague[state.selectedLeagueCode] || [];
+      let lgc = state.selectedLeagueCode;
+      if (isTodayMode()) {
+        const hit0 = getTodayMatches().find(x => x.id === matchId);
+        if (hit0) lgc = hit0._lg;
+      }
+      const meta = getLeagueMeta(lgc);
+      const rounds = state.roundsByLeague[lgc] || [];
       let foundMatch = null;
       let foundRound = null;
 
@@ -1874,6 +1965,7 @@
 
     function selectCountry(countryId) {
       state.selectedCountry = countryId;
+      if (countryId === TODAY_ID) { renderAll(); return; }
       const nation = NATIONS.find(n => n.id === countryId);
       if (nation && nation.leagues.length) {
         state.selectedLeagueCode = nation.leagues[0].code;
@@ -1885,6 +1977,8 @@
 
     function selectLeague(code) {
       state.selectedLeagueCode = code;
+      const ownerNation = NATIONS.find(n => n.leagues.some(l => l.code === code));
+      if (ownerNation) state.selectedCountry = ownerNation.id;
       const rounds = state.roundsByLeague[code] || [];
       state.selectedRound = pickDefaultRound(rounds);
       renderAll();
@@ -2161,13 +2255,18 @@
       }
 
       function decoratePickBoxesWithDots() {
-        const rounds = state.roundsByLeague[state.selectedLeagueCode] || [];
-        const roundObj = rounds.find(r => r.roundNumber === state.selectedRound) || rounds[0];
-        if (!roundObj) return;
-
-        let matches = [...roundObj.matches];
-        if (state.viewMode === "chrono") matches.sort((a, b) => matchSortKey(a) - matchSortKey(b));
-        else matches.sort((a, b) => b.diffForm - a.diffForm);
+        let matches;
+        if (isTodayMode()) {
+          matches = getTodayMatches();
+          if (typeof window.cgFilterMatches === "function") matches = window.cgFilterMatches(matches);
+        } else {
+          const rounds = state.roundsByLeague[state.selectedLeagueCode] || [];
+          const roundObj = rounds.find(r => r.roundNumber === state.selectedRound) || rounds[0];
+          if (!roundObj) return;
+          matches = [...roundObj.matches];
+          if (state.viewMode === "chrono") matches.sort((a, b) => matchSortKey(a) - matchSortKey(b));
+          else matches.sort((a, b) => b.diffForm - a.diffForm);
+        }
 
         const cards = document.querySelectorAll("#matchesList > [role='button']");
         cards.forEach((cardEl, idx) => {
@@ -2175,7 +2274,7 @@
           if (!m) return;
 
           const score = m.ftResult ? parseScore(m.ftResult) : null;
-          const snap = findSnapshotForMatch(state.selectedLeagueCode, m);
+          const snap = findSnapshotForMatch(m._lg || state.selectedLeagueCode, m);
           const canCheck = Boolean(score && snap);
 
           const toMap = (arr) => {
@@ -2690,7 +2789,7 @@
     function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
     function picksOf(m) {
       return typeof window.computeMatchTopPicks === "function"
-        ? window.computeMatchTopPicks(m, state.selectedLeagueCode, state.resultsRows) : { real: [], dixon: [] };
+        ? window.computeMatchTopPicks(m, m._lg || state.selectedLeagueCode, state.resultsRows) : { real: [], dixon: [] };
     }
     function maxPct(m) {
       var p = picksOf(m), a = [].concat(p.real || [], p.dixon || []).map(function (x) { return Number(x.pct) || 0; });
@@ -2746,8 +2845,9 @@
     function shareList() {
       var rounds = state.roundsByLeague[state.selectedLeagueCode] || [];
       var r = rounds.find(function (x) { return x.roundNumber === state.selectedRound; }) || rounds[0];
-      if (!r) return;
       var meta = getLeagueMeta(state.selectedLeagueCode);
+      if (isTodayMode()) { r = { label: getTodayStr(), matches: getTodayMatches() }; meta = { name: "Partite di Oggi" }; }
+      if (!r) return;
       var fmt = function (a) { return (a || []).map(function (p) { return p.label + " " + formatPct(p.pct); }).join(", ") || "—"; };
       var txt = "⚽ ComboGesss — " + meta.name + " • " + r.label + "\n\n" + window.cgFilterMatches(r.matches).map(function (m) {
         var p = picksOf(m);
@@ -2776,6 +2876,7 @@
     }
     function openCompare() {
       var rounds = state.roundsByLeague[state.selectedLeagueCode] || [], set = {};
+      if (isTodayMode()) rounds = [{ matches: getTodayMatches() }];
       rounds.forEach(function (r) { r.matches.forEach(function (m) { set[m.home] = 1; set[m.away] = 1; }); });
       var teams = Object.keys(set).sort(), opt = teams.map(function (t) { return "<option>" + esc(t) + "</option>"; }).join("");
       var body = document.getElementById("cgmBody");
