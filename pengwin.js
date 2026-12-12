@@ -1,249 +1,417 @@
-/* ComboGesss — Pengwin: giocate dei 5 top campionati + costruzione schedina esportabile.
-   Legge pengwin.json (aggiornato in automatico da GitHub Actions). */
+/* ComboGesss — Pengwin: galleria delle 5 immagini settimanali da ./Pengwin/
+   + selezione partite/giocate per la Schedina */
 (function () {
   "use strict";
 
-  const DATA_URL = "pengwin.json";
-  const SEL_KEY = "combogesss_pengwin_sel";
-  const TAB_KEY = "combogesss_pengwin_tab";
-  let data = null, loadErr = "", loading = false, tab = "", root = null;
-  let sel = loadSel();
+  const IMG_DIR = "./Pengwin";
+  const IMG_EXT = "png";
+  const IMG_COUNT = 5;
+  const META_URL = `${IMG_DIR}/partite.json`;
 
-  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const cap = s => String(s || "").toLowerCase().replace(/(^|[\s'’-])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase());
-  function loadSel() { try { return JSON.parse(localStorage.getItem(SEL_KEY) || "[]") || []; } catch (_) { return []; } }
-  function saveSel() { try { localStorage.setItem(SEL_KEY, JSON.stringify(sel)); } catch (_) {} }
-  const keyOf = (lid, m) => [lid, m.date, m.home, m.away, m.pick].join("|");
-  const isSel = k => sel.some(x => x.k === k);
+  const SLOTS = Array.from({ length: IMG_COUNT }, (_, idx) => {
+    const num = idx + 1;
+    return {
+      num,
+      title: `Partita / Giocata ${num}`,
+      src: `${IMG_DIR}/${num}.${IMG_EXT}`
+    };
+  });
+
+  let root = null;
+  let ver = Date.now();
+  let loadedMap = {};        // num -> true|false (immagine caricata?)
+  let metaMap = {};          // num -> { partite: [...] } da partite.json
+  let metaLoaded = false;
+  let selected = new Set();  // chiavi selezionate: "img:<num>" oppure "part:<num>:<idx>"
+  let lightboxSrc = "";
+  let lightboxTitle = "";
+
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
 
   const css = document.createElement("style");
   css.textContent = `
-    .pg-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px; justify-content:space-between; }
-    .pg-upd { font-size:calc(11px * var(--cg-fs,1)); color:#86b3d8; }
-    .pg-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
-    .pg-tab { padding:6px 12px; border-radius:999px; border:1px solid rgba(56,189,248,.35); background:rgba(10,38,74,.8); color:#cfe8ff; font-size:calc(12px * var(--cg-fs,1)); font-weight:700; cursor:pointer; }
-    .pg-tab.on { background:linear-gradient(135deg,#0891b2,#2563eb); color:#fff; border-color:#67e8f9; box-shadow:0 0 14px rgba(34,211,238,.3); }
-    .pg-tab b { margin-left:5px; padding:0 6px; border-radius:999px; background:#fbbf24; color:#1b1300; font-size:.85em; }
-    .pg-day { margin:14px 2px 6px; font-size:calc(11px * var(--cg-fs,1)); text-transform:uppercase; letter-spacing:.08em; color:#67e8f9; font-weight:800; }
-    .pg-m { display:flex; align-items:center; gap:10px; padding:10px 12px; margin-bottom:8px; border-radius:12px; cursor:pointer; user-select:none;
-            background:rgba(7,26,54,.72); border:1px solid rgba(56,189,248,.22); transition:border-color .15s, background .15s; }
-    .pg-m:hover { border-color:#22d3ee; }
-    .pg-m.on { border-color:#fbbf24; background:rgba(251,191,36,.10); box-shadow:0 0 14px rgba(251,191,36,.18); }
-    .pg-m.past { opacity:.5; }
-    .pg-chk { flex:0 0 22px; height:22px; border-radius:7px; border:2px solid #38bdf8; display:flex; align-items:center; justify-content:center; font-size:14px; color:#1b1300; }
-    .pg-m.on .pg-chk { background:#fbbf24; border-color:#fbbf24; }
-    .pg-time { flex:0 0 46px; font-size:calc(12px * var(--cg-fs,1)); color:#86b3d8; font-variant-numeric:tabular-nums; }
-    .pg-teams { flex:1; min-width:0; font-weight:700; font-size:calc(14px * var(--cg-fs,1)); line-height:1.25; }
-    .pg-teams span { color:#5a7fa3; font-weight:600; margin:0 4px; }
-    .pg-pick { flex:0 0 auto; max-width:46%; text-align:center; padding:5px 10px; border-radius:9px; font-weight:800; font-size:calc(12px * var(--cg-fs,1)); color:#a5f3fc; background:rgba(34,211,238,.12); border:1px solid rgba(34,211,238,.4); }
-    @media (max-width:520px) { .pg-m { flex-wrap:wrap; } .pg-pick { max-width:100%; margin-left:32px; } .pg-time { flex-basis:auto; } }
-    .pg-slip h3 { margin:0 0 8px; font-family:Orbitron,sans-serif; font-size:calc(15px * var(--cg-fs,1)); color:#fbbf24; letter-spacing:.05em; }
-    .pg-sl { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid rgba(56,189,248,.15); font-size:calc(13px * var(--cg-fs,1)); }
-    .pg-sl:last-child { border-bottom:0; }
-    .pg-sl .l { font-size:calc(10px * var(--cg-fs,1)); color:#86b3d8; text-transform:uppercase; }
-    .pg-sl .p { margin-left:auto; color:#fbbf24; font-weight:800; text-align:right; }
-    .pg-x { background:none; border:0; color:#f87171; font-size:18px; cursor:pointer; padding:0 4px; }
-    .pg-bar { position:sticky; bottom:calc(env(safe-area-inset-bottom,0px) + 8px); z-index:20; display:flex; align-items:center; gap:8px; padding:10px 12px; margin-top:10px; border-radius:14px;
-              background:rgba(4,17,42,.94); border:1px solid rgba(251,191,36,.5); backdrop-filter:blur(8px); }
-    .pg-bar .n { font-weight:800; color:#fbbf24; margin-right:auto; font-size:calc(13px * var(--cg-fs,1)); }
-    .pg-empty { text-align:center; padding:26px 10px; color:#86b3d8; font-size:calc(13px * var(--cg-fs,1)); }
-    .pg-link { color:#67e8f9; font-size:calc(11px * var(--cg-fs,1)); text-decoration:underline; }
+    .pg-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+    .pg-sub { font-size:calc(12px * var(--cg-fs,1)); color:#86b3d8; margin-top:4px; }
+    .pg-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; margin-top:12px; }
+    .pg-card { background:rgba(7,26,54,.78); border:1px solid rgba(56,189,248,.24); border-radius:14px; overflow:hidden; display:flex; flex-direction:column; transition:border-color .15s, transform .15s; }
+    .pg-card:hover { border-color:#22d3ee; transform:translateY(-1px); }
+    .pg-card.is-selected { border-color:#fbbf24; box-shadow:0 0 18px rgba(251,191,36,.35); }
+    .pg-card-top { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border-bottom:1px solid rgba(56,189,248,.14); font-size:calc(12px * var(--cg-fs,1)); font-weight:800; color:#67e8f9; }
+    .pg-thumb-wrap { position:relative; background:rgba(2,12,30,.75); min-height:170px; display:flex; align-items:center; justify-content:center; cursor:zoom-in; }
+    .pg-thumb { width:100%; height:auto; display:block; object-fit:contain; max-height:360px; }
+    .pg-missing { padding:24px 14px; text-align:center; color:#86b3d8; font-size:calc(12px * var(--cg-fs,1)); }
+    .pg-card-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; font-size:calc(11px * var(--cg-fs,1)); color:#86b3d8; flex-wrap:wrap; }
+    .pg-link { color:#67e8f9; text-decoration:underline; }
+    .pg-partite { padding:8px 12px; border-top:1px dashed rgba(56,189,248,.2); display:flex; flex-direction:column; gap:6px; }
+    .pg-partita { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:rgba(2,12,30,.6); border:1px solid rgba(56,189,248,.18); font-size:calc(11px * var(--cg-fs,1)); color:#d7ecff; cursor:pointer; }
+    .pg-partita.is-selected { border-color:#fbbf24; background:rgba(251,191,36,.12); }
+    .pg-partita .pg-p-chk { width:16px; height:16px; accent-color:#fbbf24; flex:0 0 auto; }
+    .pg-partita .pg-p-main { flex:1 1 auto; min-width:0; }
+    .pg-partita .pg-p-teams { font-weight:700; color:#e6f4ff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .pg-partita .pg-p-meta { font-size:calc(10px * var(--cg-fs,1)); color:#86b3d8; }
+    .pg-actions { display:flex; gap:8px; flex-wrap:wrap; padding:8px 12px; border-top:1px solid rgba(56,189,248,.14); }
+    .pg-badge-sel { background:rgba(251,191,36,.18); color:#fbbf24; border:1px solid rgba(251,191,36,.45); border-radius:999px; padding:1px 8px; font-size:calc(10px * var(--cg-fs,1)); font-weight:800; }
+    .pg-selbar { position:sticky; bottom:0; z-index:20; background:rgba(4,17,42,.95); border-top:1px solid rgba(56,189,248,.35); padding:10px 12px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; border-radius:12px; margin-top:14px; }
+    .pg-selbar .pg-selcount { font-size:calc(12px * var(--cg-fs,1)); color:#e6f4ff; font-weight:700; }
+    .pg-lb { position:fixed; inset:0; z-index:120; background:rgba(2,10,24,.92); backdrop-filter:blur(6px); display:none; flex-direction:column; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; }
+    .pg-lb.open { display:flex; }
+    .pg-lb-bar { width:100%; max-width:960px; display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; color:#e6f4ff; font-weight:800; }
+    .pg-lb img { max-width:100%; max-height:82vh; border-radius:12px; border:1px solid rgba(103,232,249,.35); box-shadow:0 16px 40px rgba(0,0,0,.65); }
   `;
   document.head.appendChild(css);
 
-  /* ---------- Dati ---------- */
-  async function load(force) {
-    if (loading) return;
-    loading = true; loadErr = "";
-    try {
-      const r = await fetch(DATA_URL + "?t=" + Date.now(), { cache: "no-store" });
-      if (!r.ok) throw new Error(r.status === 404 ? "pengwin.json non ancora generato" : "errore " + r.status);
-      data = await r.json();
-      if (!data.leagues || !data.leagues.length) throw new Error("nessun campionato nel file");
-    } catch (e) { loadErr = e.message || String(e); }
-    loading = false;
-    if (root) draw();
+  function ensureLightbox() {
+    let lb = document.getElementById("pg-lightbox");
+    if (lb) return lb;
+    lb = document.createElement("div");
+    lb.id = "pg-lightbox";
+    lb.className = "pg-lb";
+    lb.innerHTML = `
+      <div class="pg-lb-bar">
+        <span id="pg-lb-title"></span>
+        <button type="button" class="cg-btn" id="pg-lb-close">✕ Chiudi</button>
+      </div>
+      <img id="pg-lb-img" alt="">
+    `;
+    lb.addEventListener("click", e => {
+      if (e.target === lb || e.target.id === "pg-lb-close") closeLightbox();
+    });
+    document.body.appendChild(lb);
+    return lb;
   }
 
-  function kickoff(m) {
-    const mm = /^(\d{2})\/(\d{2})$/.exec(m.date || ""), tt = /^(\d{2}):(\d{2})$/.exec(m.time || "00:00");
-    if (!mm) return null;
-    const up = data && data.updated ? new Date(data.updated) : new Date();
-    let y = up.getFullYear();
-    if (+mm[2] < 6 && up.getMonth() >= 7) y++;       // giornate a cavallo d'anno
-    return new Date(y, +mm[2] - 1, +mm[1], tt ? +tt[1] : 0, tt ? +tt[2] : 0);
+  function openLightbox(src, title) {
+    lightboxSrc = src;
+    lightboxTitle = title;
+    const lb = ensureLightbox();
+    lb.querySelector("#pg-lb-title").textContent = title;
+    const img = lb.querySelector("#pg-lb-img");
+    img.src = src;
+    img.alt = title;
+    lb.classList.add("open");
   }
-  function fmtUpd(iso) {
-    if (!iso) return "";
-    const d = new Date(iso); if (isNaN(d)) return "";
-    return d.toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+  function closeLightbox() {
+    lightboxSrc = "";
+    lightboxTitle = "";
+    const lb = document.getElementById("pg-lightbox");
+    if (lb) lb.classList.remove("open");
+  }
+
+  /* ---------- Caricamento metadati partite (opzionale) ---------- */
+  async function loadMeta() {
+    try {
+      const r = await fetch(`${META_URL}?t=${ver}`, { cache: "no-store" });
+      if (!r.ok) throw new Error("no meta");
+      const j = await r.json();
+      // Formato atteso:
+      // { "1": { "partite": [ { home, away, date, time, pick, odds } ] }, ... }
+      // oppure { "images": [ { num, partite: [...] } ] }
+      metaMap = {};
+      if (Array.isArray(j.images)) {
+        j.images.forEach(it => { if (it && it.num) metaMap[it.num] = it; });
+      } else {
+        Object.keys(j).forEach(k => { metaMap[Number(k)] = j[k]; });
+      }
+      metaLoaded = true;
+    } catch (_) {
+      metaLoaded = false;
+      metaMap = {};
+    }
+  }
+
+  /* ---------- Schedina ---------- */
+  function schedinaAvailable() {
+    return !!(window.CGSchedina && typeof window.CGSchedina.addItems === "function");
+  }
+
+  function addToSchedina(items) {
+    if (!items || !items.length) return;
+    if (!schedinaAvailable()) {
+      // Fallback: aggiunge al formato interno se esiste, altrimenti avvisa
+      if (window.CGSchedina && typeof window.CGSchedina.open === "function") {
+        window.CGSchedina.open();
+        // riprova tra un attimo
+        setTimeout(() => addToSchedina(items), 300);
+        return;
+      }
+      alert("Modulo Schedina non disponibile. Apri prima la Schedina.");
+      return;
+    }
+    try {
+      window.CGSchedina.addItems(items);
+      alert(`✅ Aggiunte ${items.length} voci alla Schedina.`);
+      selected.clear();
+      draw();
+    } catch (e) {
+      alert("Errore nell'aggiunta alla Schedina: " + (e && e.message ? e.message : e));
+    }
+  }
+
+  function buildItemFromPartita(num, idx, p) {
+    return {
+      source: "pengwin",
+      image: num,
+      index: idx,
+      label: p.label || `${p.home || ""} - ${p.away || ""}`.trim(),
+      home: p.home || "",
+      away: p.away || "",
+      date: p.date || "",
+      time: p.time || "",
+      pick: p.pick || "",
+      odds: Number(p.odds) || null,
+      note: p.note || ""
+    };
+  }
+
+  function buildItemFromImage(num) {
+    const slot = SLOTS.find(s => s.num === num);
+    return {
+      source: "pengwin",
+      image: num,
+      whole: true,
+      label: slot ? slot.title : `Giocata ${num}`,
+      imageUrl: `${IMG_DIR}/${num}.${IMG_EXT}`
+    };
   }
 
   /* ---------- Rendering ---------- */
   function draw() {
     if (!root) return;
-    if (!data) {
-      root.innerHTML = `<div class="cg-card pg-empty">${loadErr ? "⚠️ " + esc(loadErr) + "<br><br><button class=\"cg-btn\" data-pg=\"reload\">🔄 Riprova</button>" : "Caricamento giocate Pengwin…"}</div>`;
-      return;
-    }
-    const L = data.leagues;
-    if (!tab || !L.some(l => l.id === tab)) tab = (function () { try { return localStorage.getItem(TAB_KEY); } catch (_) { return ""; } })() || L[0].id;
-    if (!L.some(l => l.id === tab)) tab = L[0].id;
-    const cur = L.find(l => l.id === tab);
-    const cnt = id => sel.filter(x => x.lid === id).length;
+    const available = SLOTS.filter(s => loadedMap[s.num] === true);
+    const allChecked = SLOTS.every(s => loadedMap[s.num] !== undefined);
 
-    const tabs = L.map(l => `<button type="button" class="pg-tab ${l.id === tab ? "on" : ""}" data-pg="tab" data-id="${esc(l.id)}">${esc(l.name)}${cnt(l.id) ? `<b>${cnt(l.id)}</b>` : ""}</button>`).join("");
+    const cardsHtml = SLOTS.map(s => {
+      const state = loadedMap[s.num];
+      const url = `${s.src}?t=${ver}`;
+      const meta = metaMap[s.num] || {};
+      const partite = Array.isArray(meta.partite) ? meta.partite : [];
+      const imgSelected = selected.has(`img:${s.num}`);
+      const selCount = partite.filter((_, i) => selected.has(`part:${s.num}:${i}`)).length;
 
-    let days = "", lastDay = null;
-    const now = Date.now();
-    cur.matches.forEach((m, i) => {
-      if (m.date !== lastDay) { lastDay = m.date; days += `<div class="pg-day">📅 ${esc(m.date || "—")}</div>`; }
-      const k = keyOf(cur.id, m), on = isSel(k), ko = kickoff(m);
-      const past = ko && ko.getTime() + 105 * 60000 < now;
-      days += `<div class="pg-m ${on ? "on" : ""} ${past ? "past" : ""}" data-pg="toggle" data-i="${i}">
-        <div class="pg-chk">${on ? "✓" : ""}</div>
-        <div class="pg-time">${esc(m.time)}</div>
-        <div class="pg-teams">${esc(cap(m.home))}<span>–</span>${esc(cap(m.away))}</div>
-        <div class="pg-pick">${esc(m.pick || "—")}</div></div>`;
-    });
+      if (state === false) {
+        return `
+          <div class="pg-card">
+            <div class="pg-card-top"><span>#${s.num} · ${esc(s.title)}</span><span>Non caricata</span></div>
+            <div class="pg-missing">File <b>${esc(s.src)}</b> non ancora presente nella cartella <b>Pengwin/</b>.</div>
+          </div>`;
+      }
+
+      const partiteHtml = partite.length ? `
+        <div class="pg-partite">
+          <div class="pg-sub" style="margin:0 0 4px">Partite in questa giocata:</div>
+          ${partite.map((p, i) => {
+            const isSel = selected.has(`part:${s.num}:${i}`);
+            const teams = [p.home, p.away].filter(Boolean).join(" - ") || (p.label || `Partita ${i + 1}`);
+            const meta2 = [p.date, p.time, p.pick, p.odds ? ("@" + p.odds) : ""].filter(Boolean).join(" · ");
+            return `
+              <label class="pg-partita ${isSel ? "is-selected" : ""}" data-pg-part="${s.num}:${i}">
+                <input type="checkbox" class="pg-p-chk" ${isSel ? "checked" : ""}>
+                <span class="pg-p-main">
+                  <span class="pg-p-teams">${esc(teams)}</span>
+                  ${meta2 ? `<span class="pg-p-meta">${esc(meta2)}</span>` : ""}
+                </span>
+              </label>`;
+          }).join("")}
+        </div>` : "";
+
+      return `
+        <div class="pg-card ${imgSelected ? "is-selected" : ""}">
+          <div class="pg-card-top">
+            <span>#${s.num} · ${esc(s.title)}</span>
+            <span>Tocca per ingrandire${selCount ? ` · <span class="pg-badge-sel">${selCount} sel.</span>` : ""}</span>
+          </div>
+          <div class="pg-thumb-wrap" data-pg-zoom="${s.num}">
+            <img class="pg-thumb" src="${esc(url)}" alt="${esc(s.title)}" loading="eager" data-pg-img="${s.num}">
+          </div>
+          <div class="pg-card-foot">
+            <span>${esc(s.num)}.${esc(IMG_EXT)}</span>
+            <a class="pg-link" href="${esc(url)}" target="_blank" rel="noopener">Apri originale</a>
+          </div>
+          ${partiteHtml}
+          <div class="pg-actions">
+            <button type="button" class="cg-btn ${imgSelected ? "cg-primary" : ""}" data-pg-sel-img="${s.num}">
+              ${imgSelected ? "✓ Giocata selezionata" : "➕ Seleziona giocata intera"}
+            </button>
+            ${partite.length ? `<button type="button" class="cg-btn cg-primary" data-pg-add-img="${s.num}">🎟️ Aggiungi partite selezionate</button>` : ""}
+          </div>
+        </div>`;
+    }).join("");
+
+    const selCount = selected.size;
 
     root.innerHTML = `
       <div class="cg-card">
-        <div class="pg-top">
-          <div><b>${esc(cur.name)}</b>${cur.round ? ` · ${cur.round}ª giornata` : ""}
-            ${cur.image ? ` · <a class="pg-link" href="${esc(cur.image)}" target="_blank" rel="noopener">immagine originale</a>` : ""}</div>
-          <div class="cg-row" style="margin:0">
-            <button type="button" class="cg-btn" data-pg="all">Tutte</button>
-            <button type="button" class="cg-btn" data-pg="none">Nessuna</button>
-            <button type="button" class="cg-btn" data-pg="reload">🔄</button>
+        <div class="pg-head">
+          <div>
+            <b>🐧 Immagini Settimanali Pengwin</b>
+            <div class="pg-sub">Cartella <b>Pengwin/</b> · Carica fino a ${IMG_COUNT} immagini (<b>1.${IMG_EXT}</b> … <b>${IMG_COUNT}.${IMG_EXT}</b>) ogni settimana.</div>
+            <div class="pg-sub">Metadati partite: <b>${esc(META_URL)}</b> ${metaLoaded ? "· caricati ✓" : "· non trovati (opzionali)"}</div>
           </div>
+          <button type="button" class="cg-btn" data-pg-act="reload">🔄 Ricarica immagini</button>
         </div>
-        <div class="pg-upd">Ultimo aggiornamento: ${esc(fmtUpd(cur.fetched || data.updated))}${loadErr ? " · ⚠️ " + esc(loadErr) : ""}</div>
-        <div class="pg-tabs">${tabs}</div>
+        <div class="pg-sub" style="margin-top:8px">
+          ${allChecked ? `Immagini trovate: <b>${available.length} / ${IMG_COUNT}</b>` : "Controllo immagini in corso…"}
+        </div>
       </div>
-      <div>${days || '<div class="pg-empty">Nessuna partita per questo campionato.</div>'}</div>
-      ${slipHtml()}`;
-  }
+      <div class="pg-grid">${cardsHtml}</div>
+      ${selCount ? `
+        <div class="pg-selbar">
+          <span class="pg-selcount">🎟️ ${selCount} voc${selCount === 1 ? "e" : "i"} selezionat${selCount === 1 ? "a" : "e"}</span>
+          <span style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="cg-btn" data-pg-act="clear-sel">✕ Deseleziona tutto</button>
+            <button type="button" class="cg-btn cg-primary" data-pg-act="add-sel">➕ Aggiungi alla Schedina</button>
+          </span>
+        </div>` : ""}
+    `;
 
-  function slipHtml() {
-    if (!sel.length) return `<div class="cg-card pg-empty" id="pg-slip">🎟️ Tocca le partite per costruire la tua schedina.</div>`;
-    const byL = {};
-    sel.forEach(x => (byL[x.league] = byL[x.league] || []).push(x));
-    const rows = Object.keys(byL).map(n => byL[n].map(x =>
-      `<div class="pg-sl"><div><div class="l">${esc(n)} · ${esc(x.date)} ${esc(x.time)}</div>${esc(cap(x.home))} – ${esc(cap(x.away))}</div>
-       <div class="p">${esc(x.pick)}</div><button class="pg-x" data-pg="rm" data-k="${esc(x.k)}" aria-label="Rimuovi">✕</button></div>`).join("")).join("");
-    return `<div class="cg-card pg-slip" id="pg-slip"><h3>🎟️ Schedina Pengwin (${sel.length})</h3>${rows}
-      <div class="cg-row">
-        <button class="cg-btn cg-primary" data-pg="copy">📋 Copia testo</button>
-        <button class="cg-btn cg-primary" data-pg="img">🖼️ Scarica immagine</button>
-        <button class="cg-btn" data-pg="share">📤 Condividi</button>
-        <button class="cg-btn cg-danger" data-pg="clear">🗑️ Svuota</button>
-      </div></div>
-      <div class="pg-bar"><span class="n">🎟️ ${sel.length} ${sel.length === 1 ? "giocata" : "giocate"}</span>
-        <button class="cg-btn" data-pg="goslip">Vedi</button><button class="cg-btn cg-primary" data-pg="copy">📋 Copia</button></div>`;
-  }
-
-  /* ---------- Esportazione ---------- */
-  function slipText() {
-    const byL = {};
-    sel.forEach(x => (byL[x.league] = byL[x.league] || []).push(x));
-    const out = ["🐧 Schedina Pengwin", ""];
-    Object.keys(byL).forEach(n => {
-      out.push(n);
-      byL[n].forEach(x => out.push(`• ${x.date} ${x.time} ${cap(x.home)} - ${cap(x.away)} → ${x.pick}`));
-      out.push("");
+    // Gestione caricamento immagini
+    root.querySelectorAll("img[data-pg-img]").forEach(img => {
+      const num = Number(img.getAttribute("data-pg-img"));
+      if (img.complete) {
+        if (img.naturalWidth > 0) {
+          if (loadedMap[num] !== true) { loadedMap[num] = true; draw(); }
+        } else if (loadedMap[num] !== false) {
+          loadedMap[num] = false;
+          draw();
+        }
+      }
+      img.addEventListener("load", () => {
+        if (loadedMap[num] !== true) {
+          loadedMap[num] = true;
+          draw();
+        }
+      }, { once: true });
+      img.addEventListener("error", () => {
+        if (loadedMap[num] !== false) {
+          loadedMap[num] = false;
+          draw();
+        }
+      }, { once: true });
     });
-    out.push(`${sel.length} ${sel.length === 1 ? "giocata" : "giocate"} · ComboGesss`);
-    return out.join("\n");
   }
 
-  function slipCanvas() {
-    const W = 1080, pad = 48, rowH = 84, head = 150, foot = 70;
-    const byL = {}; sel.forEach(x => (byL[x.league] = byL[x.league] || []).push(x));
-    const names = Object.keys(byL);
-    const H = head + names.length * 54 + sel.length * rowH + foot;
-    const c = document.createElement("canvas"); c.width = W; c.height = H;
-    const g = c.getContext("2d");
-    const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, "#04112a"); bg.addColorStop(1, "#0a3a6b");
-    g.fillStyle = bg; g.fillRect(0, 0, W, H);
-    g.textBaseline = "middle";
-    g.fillStyle = "#fbbf24"; g.font = "800 46px 'Exo 2', system-ui, sans-serif"; g.fillText("🐧 SCHEDINA PENGWIN", pad, 62);
-    g.fillStyle = "#86b3d8"; g.font = "500 24px 'Exo 2', system-ui, sans-serif";
-    g.fillText(new Date().toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }) + " · " + sel.length + (sel.length === 1 ? " giocata" : " giocate"), pad, 112);
-    let y = head;
-    const fit = (t, max) => { while (g.measureText(t).width > max && t.length > 4) t = t.slice(0, -2); return t; };
-    names.forEach(n => {
-      g.fillStyle = "#67e8f9"; g.font = "800 24px 'Exo 2', system-ui, sans-serif"; g.fillText(n.toUpperCase(), pad, y + 24); y += 54;
-      byL[n].forEach(x => {
-        g.fillStyle = "rgba(255,255,255,.07)"; g.beginPath(); g.roundRect(pad, y, W - pad * 2, rowH - 10, 16); g.fill();
-        g.fillStyle = "#86b3d8"; g.font = "600 22px 'Exo 2', system-ui, sans-serif"; g.fillText(`${x.date} ${x.time}`, pad + 20, y + 37);
-        g.fillStyle = "#fff"; g.font = "700 30px 'Exo 2', system-ui, sans-serif";
-        g.fillText(fit(`${cap(x.home)} – ${cap(x.away)}`, 520), pad + 170, y + 37);
-        g.fillStyle = "#fbbf24"; g.font = "800 28px 'Exo 2', system-ui, sans-serif"; g.textAlign = "right";
-        g.fillText(fit(x.pick, 260), W - pad - 20, y + 37); g.textAlign = "left";
-        y += rowH;
-      });
-    });
-    g.fillStyle = "#5a7fa3"; g.font = "500 20px 'Exo 2', system-ui, sans-serif"; g.fillText("ComboGesss · giocate Pengwin", pad, H - 32);
-    return c;
-  }
-  const blobOf = c => new Promise(r => c.toBlob(r, "image/png"));
-  function toast(msg) {
-    const t = document.createElement("div");
-    t.textContent = msg;
-    t.style.cssText = "position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:999;background:#0b3a6b;color:#fff;padding:9px 16px;border-radius:12px;font:700 13px 'Exo 2',sans-serif;border:1px solid #67e8f9";
-    document.body.appendChild(t); setTimeout(() => t.remove(), 1800);
-  }
-  async function copyText() {
-    const t = slipText();
-    try { await navigator.clipboard.writeText(t); toast("Schedina copiata ✓"); }
-    catch (_) { window.prompt("Copia la schedina:", t); }
-  }
-  async function dlImage() {
-    const b = await blobOf(slipCanvas()); const a = document.createElement("a");
-    a.href = URL.createObjectURL(b); a.download = "schedina-pengwin.png"; document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-  }
-  async function shareSlip() {
-    try {
-      const b = await blobOf(slipCanvas()), f = new File([b], "schedina-pengwin.png", { type: "image/png" });
-      if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], text: slipText() }); return; }
-      if (navigator.share) { await navigator.share({ text: slipText() }); return; }
-    } catch (e) { if (e && e.name === "AbortError") return; }
-    copyText();
+  function reloadImages() {
+    ver = Date.now();
+    loadedMap = {};
+    metaMap = {};
+    metaLoaded = false;
+    // Non azzero `selected` per non perdere la selezione al ricarica
+    draw();
+    loadMeta().then(() => draw());
   }
 
-  /* ---------- Eventi ---------- */
   function onClick(ev) {
-    const el = ev.target.closest("[data-pg]"); if (!el || !data) { if (el && el.dataset.pg === "reload") load(true); return; }
-    const a = el.dataset.pg, cur = data.leagues.find(l => l.id === tab);
-    if (a === "tab") { tab = el.dataset.id; try { localStorage.setItem(TAB_KEY, tab); } catch (_) {} draw(); }
-    else if (a === "toggle") {
-      const m = cur.matches[+el.dataset.i], k = keyOf(cur.id, m);
-      sel = isSel(k) ? sel.filter(x => x.k !== k) : sel.concat([{ k, lid: cur.id, league: cur.name, date: m.date, time: m.time, home: m.home, away: m.away, pick: m.pick }]);
-      saveSel(); const y = window.scrollY; draw(); window.scrollTo(0, y);
+    // Pulsante ricarica
+    const actBtn = ev.target.closest("[data-pg-act]");
+    if (actBtn) {
+      const act = actBtn.getAttribute("data-pg-act");
+      if (act === "reload") { reloadImages(); return; }
+      if (act === "clear-sel") { selected.clear(); draw(); return; }
+      if (act === "add-sel") {
+        const items = [];
+        selected.forEach(k => {
+          const m = k.match(/^img:(\d+)$/);
+          if (m) { items.push(buildItemFromImage(Number(m[1]))); return; }
+          const p = k.match(/^part:(\d+):(\d+)$/);
+          if (p) {
+            const num = Number(p[1]), idx = Number(p[2]);
+            const meta = metaMap[num] || {};
+            const partite = Array.isArray(meta.partite) ? meta.partite : [];
+            if (partite[idx]) items.push(buildItemFromPartita(num, idx, partite[idx]));
+          }
+        });
+        addToSchedina(items);
+        return;
+      }
     }
-    else if (a === "all") { cur.matches.forEach(m => { const k = keyOf(cur.id, m); if (!isSel(k)) sel.push({ k, lid: cur.id, league: cur.name, date: m.date, time: m.time, home: m.home, away: m.away, pick: m.pick }); }); saveSel(); draw(); }
-    else if (a === "none") { sel = sel.filter(x => x.lid !== cur.id); saveSel(); draw(); }
-    else if (a === "rm") { sel = sel.filter(x => x.k !== el.dataset.k); saveSel(); draw(); }
-    else if (a === "clear") { if (confirm("Svuotare la schedina?")) { sel = []; saveSel(); draw(); } }
-    else if (a === "reload") load(true);
-    else if (a === "copy") copyText();
-    else if (a === "img") dlImage();
-    else if (a === "share") shareSlip();
-    else if (a === "goslip") { const s = document.getElementById("pg-slip"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+    // Checkbox partita
+    const partEl = ev.target.closest("[data-pg-part]");
+    if (partEl) {
+      // Se il click è sulla label, lascia che il checkbox gestisca
+      if (ev.target.tagName !== "INPUT") return;
+      const key = partEl.getAttribute("data-pg-part");
+      const [numS, idxS] = key.split(":");
+      const num = Number(numS), idx = Number(idxS);
+      const k = `part:${num}:${idx}`;
+      if (ev.target.checked) selected.add(k); else selected.delete(k);
+      // aggiorna solo la card senza ridisegnare tutto
+      partEl.classList.toggle("is-selected", ev.target.checked);
+      updateSelBar();
+      return;
+    }
+
+    // Seleziona giocata intera
+    const selImg = ev.target.closest("[data-pg-sel-img]");
+    if (selImg) {
+      const num = Number(selImg.getAttribute("data-pg-sel-img"));
+      const k = `img:${num}`;
+      if (selected.has(k)) selected.delete(k); else selected.add(k);
+      draw();
+      return;
+    }
+
+    // Aggiungi partite selezionate di una singola immagine
+    const addImg = ev.target.closest("[data-pg-add-img]");
+    if (addImg) {
+      const num = Number(addImg.getAttribute("data-pg-add-img"));
+      const meta = metaMap[num] || {};
+      const partite = Array.isArray(meta.partite) ? meta.partite : [];
+      const items = [];
+      partite.forEach((p, i) => {
+        if (selected.has(`part:${num}:${i}`)) items.push(buildItemFromPartita(num, i, p));
+      });
+      if (!items.length) { alert("Seleziona almeno una partita di questa giocata."); return; }
+      addToSchedina(items);
+      return;
+    }
+
+    // Zoom immagine
+    const zoomEl = ev.target.closest("[data-pg-zoom]");
+    if (zoomEl) {
+      const num = Number(zoomEl.getAttribute("data-pg-zoom"));
+      const slot = SLOTS.find(s => s.num === num);
+      if (slot && loadedMap[num] === true) {
+        openLightbox(`${slot.src}?t=${ver}`, `#${slot.num} · ${slot.title}`);
+      }
+    }
+  }
+
+  function updateSelBar() {
+    if (!root) return;
+    const bar = root.querySelector(".pg-selbar");
+    const n = selected.size;
+    if (!n) { if (bar) bar.remove(); return; }
+    if (bar) {
+      const c = bar.querySelector(".pg-selcount");
+      if (c) c.textContent = `🎟️ ${n} voc${n === 1 ? "e" : "i"} selezionat${n === 1 ? "a" : "e"}`;
+    } else {
+      draw();
+    }
   }
 
   window.CGPengwin = {
     render(container) {
-      if (root !== container) { root = container; root.addEventListener("click", onClick); }
-      draw(); load(true);
+      if (root !== container) {
+        root = container;
+        root.addEventListener("click", onClick);
+      }
+      reloadImages();
     },
     getSummary() {
-      if (!data) return loadErr ? "Giocate non disponibili" : "Caricamento…";
-      const r = (data.leagues.find(l => l.id === "I1") || data.leagues[0]).round;
-      return `${data.leagues.length} campionati${r ? " · Serie A " + r + "ª giornata" : ""}${sel.length ? " · " + sel.length + " selezionate" : ""}`;
-    }
+      const found = SLOTS.filter(s => loadedMap[s.num] === true).length;
+      const sel = selected.size;
+      if (sel) return `${found}/${IMG_COUNT} img · ${sel} sel.`;
+      if (found > 0) return `${found}/${IMG_COUNT} immagini`;
+      return `Cartella Pengwin/ (${IMG_COUNT} slot)`;
+    },
+    /** API pubblica per aggiungere programmaticamente una partita Pengwin alla Schedina */
+    addToSchedina,
+    getSelected() { return Array.from(selected); }
   };
-  load(false);   // precarica per il riepilogo in Home
+
+  reloadImages();
 })();
