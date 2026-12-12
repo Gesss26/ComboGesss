@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const VIEWS = ["home", "palinsesto", "conto", "impostazioni", "top3"];
+  const VIEWS = ["home", "palinsesto", "conto", "impostazioni", "top3", "pengwin"];
   const SKEY = "combogesss_settings";
   const KEYS = ["combogesss_conto", "combogesss_schedine", "combogesss_schedina_defaults", SKEY];
   let current = "home";
@@ -20,7 +20,7 @@
   css.textContent = `
     body:not(.cg-v-palinsesto) > header, body:not(.cg-v-palinsesto) > main, body:not(.cg-v-palinsesto) > #checkSection { display: none !important; }
     .cg-page { display: none; position: relative; z-index: 2; width: 100%; min-height: 100vh; padding: 16px; box-sizing: border-box; color: #e6f4ff; font-family: "Exo 2", system-ui, sans-serif; }
-    body.cg-v-home #cg-home, body.cg-v-conto #cg-conto, body.cg-v-impostazioni #cg-imp { display: block; }
+    body.cg-v-home #cg-home, body.cg-v-conto #cg-conto, body.cg-v-impostazioni #cg-imp, body.cg-v-pengwin #cg-pengwin { display: block; }
     .cg-wrap { max-width: 880px; margin: 0 auto; }
     .cg-hero { text-align: center; padding: 18px 0 20px; }
     .cg-hero h1 { font-family: Orbitron, sans-serif; font-size:calc(28px * var(--cg-fs,1)); letter-spacing: .08em; margin: 6px 0 2px; text-shadow: 0 0 14px rgba(34,211,238,.55); }
@@ -28,8 +28,8 @@
     #cg-h-status { margin-top: 8px; font-size:calc(11px * var(--cg-fs,1)); color: #67e8f9; min-height: 14px; }
     .cg-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
     .cg-grid .cg-tile { grid-column: span 3; }
-    .cg-grid .cg-tile[data-go="top3"] { grid-column: 2 / span 4; min-height: 150px; align-items: center; text-align: center; justify-content: center; }
-    .cg-grid .cg-tile[data-go="top3"] .cg-ico { margin-bottom: 4px; }
+    .cg-grid .cg-tile[data-go="top3"], .cg-grid .cg-tile[data-go="pengwin"] { grid-column: 2 / span 4; min-height: 150px; align-items: center; text-align: center; justify-content: center; }
+    .cg-grid .cg-tile[data-go="top3"] .cg-ico, .cg-grid .cg-tile[data-go="pengwin"] .cg-ico { margin-bottom: 4px; }
     .cg-grid .cg-tile[data-act="update"] { grid-column: 1 / -1; min-height: 110px; --c: #38bdf8; }
     .cg-tile.cg-busy { opacity: .75; cursor: progress; }
     .cg-tile.cg-busy .cg-ico { animation: cgSpin 1.1s linear infinite; }
@@ -62,7 +62,7 @@
     body.cg-reduce #techBgLayer { display: none; }
     #cg-nav-home { position: fixed; z-index: 80; left: calc(env(safe-area-inset-left, 0px) + 12px); top: calc(env(safe-area-inset-top, 0px) + 12px); display: none; align-items: center; gap: 8px; min-height: 42px; padding: 8px 14px; border-radius: 12px; font-weight: 800; font-size: calc(13px * var(--cg-fs,1)); font-family: inherit; color: #fff; cursor: pointer; background: rgba(8,145,178,.92); border: 1px solid rgba(165,243,252,.35); box-shadow: 0 8px 24px rgba(2,12,30,.6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); touch-action: manipulation; }
     #cg-nav-home.cg-show { display: inline-flex; }
-    #cg-conto.cg-page, #cg-imp.cg-page { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
+    #cg-conto.cg-page, #cg-imp.cg-page, #cg-pengwin.cg-page { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
     #sk-overlay { padding-top: calc(env(safe-area-inset-top, 0px) + 66px) !important; }
     body.cg-v-palinsesto > header > div { padding-left: 124px; }
     @media (max-width: 520px) { .cg-tile { min-height: 140px; padding: 13px; } .cg-hero h1 { font-size:calc(22px * var(--cg-fs,1)); } }
@@ -165,13 +165,15 @@
     { go: "palinsesto", ico: "📅", t: "Palinsesto", c: "#22d3ee", sid: "cg-s-pal" },
     { go: "top3", ico: "🏆", t: "Top 3 All", c: "#f59e0b", sid: "cg-s-top" },
     { go: "schedina", ico: "🎟️", t: "Schedina", c: "#fbbf24", sid: "cg-s-sch" },
-    { go: "conto", ico: "💰", t: "Conto", c: "#34d399", sid: "cg-s-conto" }
+    { go: "conto", ico: "💰", t: "Conto", c: "#34d399", sid: "cg-s-conto" },
+    { go: "pengwin", ico: "🐧", t: "Pengwin", c: "#38bdf8", sid: "cg-s-pg" }
   ];
 
   function build() {
     const mk = (id, html) => { const d = document.createElement("section"); d.id = id; d.className = "cg-page"; d.innerHTML = html; document.body.appendChild(d); return d; };
     mk("cg-home", `<div class="cg-wrap"><div class="cg-hero"><div style="font-size:calc(44px * var(--cg-fs,1))">⚽</div><h1>ComboGesss</h1><p>Statistiche calcio europee 2026/27</p><div id="cg-h-status"></div></div><div class="cg-grid">${TILES.map(x => `<button class="cg-tile" style="--c:${x.c}" data-go="${x.go}"><span class="cg-ico">${x.ico}</span><span class="cg-t">${x.t}</span><span class="cg-s" id="${x.sid}">…</span></button>`).join("")}<button class="cg-tile" data-act="update" type="button"><span class="cg-ico">🔄</span><span class="cg-t">Aggiorna Dati</span><span class="cg-s" id="cg-s-upd">Scarica gli ultimi dati da GitHub</span></button></div><div class="cg-foot" id="cg-h-foot"></div></div>`);
     mk("cg-conto", `<div class="cg-wrap"><div class="cg-bar"><h2>💰 Conto</h2><button id="cg-lock-now" class="cg-btn" style="margin-left:auto;display:none" type="button">🔒 Blocca</button></div><div id="cg-conto-body"></div></div>`);
+    mk("cg-pengwin", `<div class="cg-wrap"><div class="cg-bar"><h2>🐧 Pengwin — Giocate Top Campionati</h2></div><div id="cg-pengwin-body"></div></div>`);
     mk("cg-imp", `<div class="cg-wrap"><div class="cg-bar"><h2>⚙️ Impostazioni</h2></div><div id="cg-imp-body"></div></div>`);
     document.addEventListener("click", ev => {
       const u = ev.target.closest('[data-act="update"]'); if (u) { runDataUpdate(); return; }
@@ -247,6 +249,7 @@
     if (v === "home") refreshHome();
     else if (v === "conto") renderContoProtected();
     else if (v === "impostazioni") renderSettings();
+    else if (v === "pengwin") { if (window.CGPengwin) window.CGPengwin.render($("#cg-pengwin-body")); }
     window.scrollTo(0, 0);
     updateNav();
   }
@@ -279,6 +282,7 @@
     const d = window.CGSchedina ? window.CGSchedina.getDefaults() : { target: 3 };
     set("cg-s-sch", `Genera a quota ${d.target} · ${savedCount()} salvate`);
     set("cg-s-imp", "Preferenze, sicurezza e dati");
+    set("cg-s-pg", window.CGPengwin ? window.CGPengwin.getSummary() : "Giocate dei top campionati");
     set("cg-s-top", "Le 3 migliori 12+Under 4,5 per campionato");
     const st = document.getElementById("dataStatusText"); set("cg-h-status", st ? st.textContent.trim().slice(0, 90) : "");
     const v = document.getElementById("appVersion"); set("cg-h-foot", v ? v.textContent : "");
