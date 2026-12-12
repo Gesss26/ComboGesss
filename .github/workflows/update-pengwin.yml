@@ -1,0 +1,38 @@
+name: Aggiorna giocate Pengwin
+
+on:
+  schedule:
+    - cron: "*/30 6-22 * * *"   # ogni 30 minuti, dalle 7 alle 23 (ora italiana circa)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pengwin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installa OCR e librerie
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y tesseract-ocr
+          pip install requests beautifulsoup4 pillow pytesseract
+      - name: Scarica e leggi le immagini Pengwin
+        run: python scripts/fetch_pengwin.py --out pengwin.json
+      - name: Salva se cambiato
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          # ignora il solo campo "updated/fetched" per non fare commit inutili
+          if git diff --quiet -I'"(updated|fetched)"' -- pengwin.json; then
+            git checkout -- pengwin.json || true
+            echo "Nessuna novità"
+          else
+            git add pengwin.json
+            git commit -m "chore: aggiorna giocate Pengwin"
+            git push
+          fi
