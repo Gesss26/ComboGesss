@@ -1,4 +1,4 @@
-/* ComboGesss — Home (Conto con Password, Palinsesto, Schedina, Impostazioni) */
+/* ComboGesss — Home a Nido d'Ape (Conto con Password, Palinsesto, Schedina, Impostazioni) */
 (function () {
   "use strict";
 
@@ -22,26 +22,121 @@
     .cg-page { display: none; position: relative; z-index: 2; width: 100%; min-height: 100vh; padding: 16px; box-sizing: border-box; color: #e6f4ff; font-family: "Exo 2", system-ui, sans-serif; }
     body.cg-v-home #cg-home, body.cg-v-conto #cg-conto, body.cg-v-impostazioni #cg-imp, body.cg-v-pengwin #cg-pengwin { display: block; }
     .cg-wrap { max-width: 880px; margin: 0 auto; }
-    .cg-hero { text-align: center; padding: 18px 0 20px; }
-    .cg-hero h1 { font-family: Orbitron, sans-serif; font-size:calc(28px * var(--cg-fs,1)); letter-spacing: .08em; margin: 6px 0 2px; text-shadow: 0 0 14px rgba(34,211,238,.55); }
+    .cg-hero { text-align: center; padding: 10px 0 8px; }
+    .cg-hero h1 { font-family: Orbitron, sans-serif; font-size:calc(28px * var(--cg-fs,1)); letter-spacing: .08em; margin: 4px 0 2px; text-shadow: 0 0 14px rgba(34,211,238,.55); }
     .cg-hero p { margin: 0; color: #86b3d8; font-size:calc(13px * var(--cg-fs,1)); }
-    #cg-h-status { margin-top: 8px; font-size:calc(11px * var(--cg-fs,1)); color: #67e8f9; min-height: 14px; }
-    .cg-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
-    .cg-grid .cg-tile { grid-column: span 3; }
-    .cg-grid .cg-tile[data-go="top3"], .cg-grid .cg-tile[data-go="pengwin"] { grid-column: 2 / span 4; min-height: 150px; align-items: center; text-align: center; justify-content: center; }
-    .cg-grid .cg-tile[data-go="top3"] .cg-ico, .cg-grid .cg-tile[data-go="pengwin"] .cg-ico { margin-bottom: 4px; }
-    .cg-grid .cg-tile[data-act="update"] { grid-column: 1 / -1; min-height: 110px; --c: #38bdf8; }
+    #cg-h-status { margin-top: 6px; font-size:calc(11px * var(--cg-fs,1)); color: #67e8f9; min-height: 14px; }
+
+    /* =====================================================
+       STRUTTURA A NIDO D'APE (ALVEARE ESAGONALE)
+       ===================================================== */
+    .cg-hive {
+      --hex-w: clamp(134px, 34vw, 210px);
+      --hex-h: calc(var(--hex-w) * 0.8660254);
+      --hex-gap: clamp(8px, 1.8vw, 14px);
+      --dx: calc(var(--hex-w) * 0.75 + var(--hex-gap) * 0.866);
+      --dy: calc(var(--hex-h) * 0.5 + var(--hex-gap) * 0.5);
+      position: relative;
+      width: calc(var(--hex-w) * 2.5 + var(--hex-gap) * 2);
+      height: calc(var(--hex-h) * 3 + var(--hex-gap) * 2.4);
+      max-width: 100%;
+      margin: 12px auto 6px;
+    }
+
+    /* Wrapper esterno per gestire il bordo esagonale luminoso */
+    .cg-hex-cell {
+      --c: #22d3ee;
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: var(--hex-w);
+      height: var(--hex-h);
+      margin-left: calc(var(--hex-w) / -2);
+      margin-top: calc(var(--hex-h) / -2);
+      clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+      -webkit-clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+      background: color-mix(in srgb, var(--c) 68%, rgba(255,255,255,0.18));
+      padding: 2px;
+      box-sizing: border-box;
+      transition: transform .18s ease, filter .18s ease;
+      filter: drop-shadow(0 0 12px color-mix(in srgb, var(--c) 28%, transparent));
+    }
+
+    .cg-hex-cell:hover {
+      z-index: 10;
+      filter: drop-shadow(0 0 22px color-mix(in srgb, var(--c) 60%, transparent));
+    }
+
+    /* Posizionamento sui 6 lati + centro */
+    .cg-pos-center {
+      transform: translate(0, 0) scale(1.06);
+      z-index: 4;
+    }
+    .cg-pos-center:hover { transform: translate(0, 0) scale(1.11); }
+
+    .cg-pos-top { transform: translate(0, calc(-2 * var(--dy))); }
+    .cg-pos-top:hover { transform: translate(0, calc(-2 * var(--dy))) scale(1.05); }
+
+    .cg-pos-tr { transform: translate(var(--dx), calc(-1 * var(--dy))); }
+    .cg-pos-tr:hover { transform: translate(var(--dx), calc(-1 * var(--dy))) scale(1.05); }
+
+    .cg-pos-br { transform: translate(var(--dx), var(--dy)); }
+    .cg-pos-br:hover { transform: translate(var(--dx), var(--dy)) scale(1.05); }
+
+    .cg-pos-bot { transform: translate(0, calc(2 * var(--dy))); }
+    .cg-pos-bot:hover { transform: translate(0, calc(2 * var(--dy))) scale(1.05); }
+
+    .cg-pos-bl { transform: translate(calc(-1 * var(--dx)), var(--dy)); }
+    .cg-pos-bl:hover { transform: translate(calc(-1 * var(--dx)), var(--dy)) scale(1.05); }
+
+    .cg-pos-tl { transform: translate(calc(-1 * var(--dx)), calc(-1 * var(--dy))); }
+    .cg-pos-tl:hover { transform: translate(calc(-1 * var(--dx)), calc(-1 * var(--dy))) scale(1.05); }
+
+    /* Pulsante interno esagonale */
+    .cg-tile {
+      width: 100%;
+      height: 100%;
+      clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+      -webkit-clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+      border: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 3px;
+      padding: 10px 22px;
+      box-sizing: border-box;
+      cursor: pointer;
+      color: #e6f4ff;
+      background: radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--c) 26%, #09224a), #031326 85%);
+      font-family: inherit;
+    }
+
+    .cg-pos-center .cg-tile {
+      background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 38%, #0c2e5e), #041933 88%);
+    }
+
     .cg-tile.cg-busy { opacity: .75; cursor: progress; }
     .cg-tile.cg-busy .cg-ico { animation: cgSpin 1.1s linear infinite; }
     @keyframes cgSpin { to { transform: rotate(360deg); } }
+
+    .cg-ico { font-size: clamp(24px, 5.5vw, 34px); line-height: 1; filter: drop-shadow(0 0 8px var(--c)); }
+    .cg-t { font-family: Orbitron, sans-serif; font-size: clamp(11px, 2.5vw, 15px); font-weight: 800; letter-spacing: .04em; color: var(--c); line-height: 1.15; }
+    .cg-s { font-size: clamp(9.5px, 2vw, 11px); color: #b4d6f2; line-height: 1.2; max-width: 92%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+    @media (max-width: 440px) {
+      .cg-hive {
+        --hex-w: 36vw;
+        --hex-gap: 6px;
+      }
+      .cg-tile { padding: 6px 14px; gap: 2px; }
+      .cg-s { font-size: 9px; }
+    }
+
     body:not(.cg-v-top3) #topAllSection { display: none !important; }
     #topAllSection { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
-    .cg-tile { --c: #22d3ee; position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 4px; min-height: 160px; padding: 16px; text-align: left; cursor: pointer; color: #e6f4ff; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: linear-gradient(160deg, color-mix(in srgb, var(--c) 18%, #061634), #031b30 75%); box-shadow: 0 0 22px color-mix(in srgb, var(--c) 18%, transparent); transition: transform .15s, box-shadow .15s; font-family: inherit; }
-    .cg-tile:hover { transform: translateY(-3px); box-shadow: 0 0 30px color-mix(in srgb, var(--c) 40%, transparent); }
-    .cg-ico { font-size:calc(38px * var(--cg-fs,1)); line-height: 1; margin-bottom: auto; filter: drop-shadow(0 0 8px var(--c)); }
-    .cg-t { font-family: Orbitron, sans-serif; font-size:calc(17px * var(--cg-fs,1)); font-weight: 800; letter-spacing: .05em; color: var(--c); }
-    .cg-s { font-size:calc(12px * var(--cg-fs,1)); color: #b4d6f2; }
-    .cg-foot { text-align: center; margin-top: 22px; font-size:calc(11px * var(--cg-fs,1)); color: #5a7fa3; }
+    .cg-foot { text-align: center; margin-top: 14px; font-size:calc(11px * var(--cg-fs,1)); color: #5a7fa3; }
     .cg-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
     .cg-bar h2 { margin: 0; font-family: Orbitron, sans-serif; font-size:calc(18px * var(--cg-fs,1)); letter-spacing: .05em; text-shadow: 0 0 10px rgba(34,211,238,.4); }
     .cg-btn { padding: 7px 12px; border-radius: 10px; border: 1px solid rgba(56,189,248,.35); background: rgba(10,38,74,.8); color: #e6f4ff; font-size:calc(12px * var(--cg-fs,1)); font-weight: 700; cursor: pointer; font-family: inherit; }
@@ -65,7 +160,7 @@
     #cg-conto.cg-page, #cg-imp.cg-page, #cg-pengwin.cg-page { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
     #sk-overlay { padding-top: calc(env(safe-area-inset-top, 0px) + 66px) !important; }
     body.cg-v-palinsesto > header > div { padding-left: 124px; }
-    @media (max-width: 520px) { .cg-tile { min-height: 140px; padding: 13px; } .cg-hero h1 { font-size:calc(22px * var(--cg-fs,1)); } }
+    @media (max-width: 520px) { .cg-hero h1 { font-size:calc(22px * var(--cg-fs,1)); } }
   `;
   document.head.appendChild(css);
 
@@ -119,10 +214,9 @@
         return;
       }
 
-      // Attende che il workflow parta e finisca
       setUpd("⏳ In coda su GitHub…");
       let run = null;
-      for (let i = 0; i < 72 && !(run && run.status === "completed"); i++) { // max ~6 minuti
+      for (let i = 0; i < 72 && !(run && run.status === "completed"); i++) {
         await sleep(5000);
         try {
           const q = await fetch(base + "/runs?event=workflow_dispatch&per_page=5&t=" + Date.now(), { headers: ghHeaders(tok), cache: "no-store" });
@@ -134,7 +228,7 @@
             const sec = Math.round((Date.now() - startedAt) / 1000);
             setUpd(run.status === "in_progress" ? "⚙️ Aggiornamento in corso… " + sec + "s" : "⏳ In coda su GitHub… " + sec + "s");
           }
-        } catch (_) { /* rete instabile: riprova al giro dopo */ }
+        } catch (_) {}
       }
 
       if (!run || run.status !== "completed") {
@@ -148,7 +242,6 @@
         return;
       }
 
-      // Workflow ok: GitHub Pages impiega un attimo a pubblicare i nuovi file
       for (let s = 30; s > 0; s--) { setUpd("✅ Dati aggiornati. Pubblicazione sul sito… " + s + "s"); await sleep(1000); }
       setUpd("📥 Ricarico i dati nell'app…");
       try { if (typeof autoLoadComboGesssData === "function") await autoLoadComboGesssData(true); } catch (_) {}
@@ -160,18 +253,32 @@
     setUpdBusy(false);
   }
 
-  const TILES = [
-    { go: "impostazioni", ico: "⚙️", t: "Impostazioni", c: "#a78bfa", sid: "cg-s-imp" },
-    { go: "palinsesto", ico: "📅", t: "Palinsesto", c: "#22d3ee", sid: "cg-s-pal" },
-    { go: "top3", ico: "🏆", t: "Top 3 All", c: "#f59e0b", sid: "cg-s-top" },
-    { go: "schedina", ico: "🎟️", t: "Schedina", c: "#fbbf24", sid: "cg-s-sch" },
-    { go: "conto", ico: "💰", t: "Conto", c: "#34d399", sid: "cg-s-conto" },
-    { go: "pengwin", ico: "🐧", t: "Pengwin", c: "#38bdf8", sid: "cg-s-pg" }
+  /* Esagono centrale + 6 esagoni disposti sui suoi 6 lati */
+  const HIVE_CELLS = [
+    { pos: "center", go: "palinsesto",   ico: "📅", t: "Palinsesto",    c: "#22d3ee", sid: "cg-s-pal" },
+    { pos: "top",    go: "impostazioni", ico: "⚙️", t: "Impostazioni",  c: "#a78bfa", sid: "cg-s-imp" },
+    { pos: "tr",     go: "top3",         ico: "🏆", t: "Top 3 All",     c: "#f59e0b", sid: "cg-s-top" },
+    { pos: "br",     go: "schedina",     ico: "🎟️", t: "Schedina",      c: "#fbbf24", sid: "cg-s-sch" },
+    { pos: "bot",    act: "update",      ico: "🔄", t: "Aggiorna Dati", c: "#38bdf8", sid: "cg-s-upd", def: "Scarica gli ultimi dati" },
+    { pos: "bl",     go: "conto",        ico: "💰", t: "Conto",         c: "#34d399", sid: "cg-s-conto" },
+    { pos: "tl",     go: "pengwin",      ico: "🐧", t: "Pengwin",       c: "#60a5fa", sid: "cg-s-pg" }
   ];
 
   function build() {
     const mk = (id, html) => { const d = document.createElement("section"); d.id = id; d.className = "cg-page"; d.innerHTML = html; document.body.appendChild(d); return d; };
-    mk("cg-home", `<div class="cg-wrap"><div class="cg-hero"><div style="font-size:calc(44px * var(--cg-fs,1))">⚽</div><h1>ComboGesss</h1><p>Statistiche calcio europee 2026/27</p><div id="cg-h-status"></div></div><div class="cg-grid">${TILES.map(x => `<button class="cg-tile" style="--c:${x.c}" data-go="${x.go}"><span class="cg-ico">${x.ico}</span><span class="cg-t">${x.t}</span><span class="cg-s" id="${x.sid}">…</span></button>`).join("")}<button class="cg-tile" data-act="update" type="button"><span class="cg-ico">🔄</span><span class="cg-t">Aggiorna Dati</span><span class="cg-s" id="cg-s-upd">Scarica gli ultimi dati da GitHub</span></button></div><div class="cg-foot" id="cg-h-foot"></div></div>`);
+    const hiveHtml = HIVE_CELLS.map(x => {
+      const attr = x.act ? `data-act="${x.act}"` : `data-go="${x.go}"`;
+      return `
+        <div class="cg-hex-cell cg-pos-${x.pos}" style="--c:${x.c}">
+          <button class="cg-tile" ${attr} type="button">
+            <span class="cg-ico">${x.ico}</span>
+            <span class="cg-t">${x.t}</span>
+            <span class="cg-s" id="${x.sid}">${x.def || "…"}</span>
+          </button>
+        </div>`;
+    }).join("");
+
+    mk("cg-home", `<div class="cg-wrap"><div class="cg-hero"><div style="font-size:calc(40px * var(--cg-fs,1))">⚽</div><h1>ComboGesss</h1><p>Statistiche calcio europee 2026/27</p><div id="cg-h-status"></div></div><div class="cg-hive">${hiveHtml}</div><div class="cg-foot" id="cg-h-foot"></div></div>`);
     mk("cg-conto", `<div class="cg-wrap"><div class="cg-bar"><h2>💰 Conto</h2><button id="cg-lock-now" class="cg-btn" style="margin-left:auto;display:none" type="button">🔒 Blocca</button></div><div id="cg-conto-body"></div></div>`);
     mk("cg-pengwin", `<div class="cg-wrap"><div class="cg-bar"><h2>🐧 Pengwin — Giocate Top Campionati</h2></div><div id="cg-pengwin-body"></div></div>`);
     mk("cg-imp", `<div class="cg-wrap"><div class="cg-bar"><h2>⚙️ Impostazioni</h2></div><div id="cg-imp-body"></div></div>`);
@@ -193,7 +300,6 @@
   function updateNav() {
     const b = document.getElementById("cg-nav-home");
     if (!b) return;
-    // visibile nelle schermate Conto / Palinsesto / Impostazioni / Schedina; nelle Statistiche c'è "Torna indietro"
     b.classList.toggle("cg-show", (current !== "home" || schedinaOpen()) && !statsOpen());
   }
   function goHome() {
@@ -275,15 +381,15 @@
       if (keys.length) {
         const td = todayStr(); let n = 0;
         keys.forEach(k => (rbl[k] || []).forEach(r => (r.matches || []).forEach(m => { if (m.date === td) n++; })));
-        pal = n ? `${n} partite oggi · ${keys.length} campionati` : `Nessuna partita oggi · ${keys.length} campionati`;
+        pal = n ? `${n} partite oggi · ${keys.length} camp.` : `0 partite oggi · ${keys.length} camp.`;
       }
     } catch (_) {}
     set("cg-s-pal", pal);
     const d = window.CGSchedina ? window.CGSchedina.getDefaults() : { target: 3 };
-    set("cg-s-sch", `Genera a quota ${d.target} · ${savedCount()} salvate`);
-    set("cg-s-imp", "Preferenze, sicurezza e dati");
-    set("cg-s-pg", window.CGPengwin ? window.CGPengwin.getSummary() : "Giocate dei top campionati");
-    set("cg-s-top", "Le 3 migliori 12+Under 4,5 per campionato");
+    set("cg-s-sch", `Quota ${d.target} · ${savedCount()} salvate`);
+    set("cg-s-imp", "Preferenze e backup");
+    set("cg-s-pg", window.CGPengwin ? window.CGPengwin.getSummary() : "Top campionati");
+    set("cg-s-top", "Top 3 12+Under 4,5");
     const st = document.getElementById("dataStatusText"); set("cg-h-status", st ? st.textContent.trim().slice(0, 90) : "");
     const v = document.getElementById("appVersion"); set("cg-h-foot", v ? v.textContent : "");
   }
@@ -443,3 +549,6 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();
+```[cite: 2]
+
+*(Nota: se usi il Service Worker `sw.js`, ricordati di aggiornare la versione della cache al suo interno per vedere subito il nuovo layout anche da installazione PWA).*
