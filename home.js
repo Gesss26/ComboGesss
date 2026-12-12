@@ -43,7 +43,6 @@
       margin: 12px auto 6px;
     }
 
-    /* Wrapper esterno per gestire il bordo esagonale luminoso */
     .cg-hex-cell {
       --c: #22d3ee;
       position: absolute;
@@ -67,7 +66,6 @@
       filter: drop-shadow(0 0 22px color-mix(in srgb, var(--c) 60%, transparent));
     }
 
-    /* Posizionamento sui 6 lati + centro */
     .cg-pos-center {
       transform: translate(0, 0) scale(1.06);
       z-index: 4;
@@ -92,7 +90,6 @@
     .cg-pos-tl { transform: translate(calc(-1 * var(--dx)), calc(-1 * var(--dy))); }
     .cg-pos-tl:hover { transform: translate(calc(-1 * var(--dx)), calc(-1 * var(--dy))) scale(1.05); }
 
-    /* Pulsante interno esagonale */
     .cg-tile {
       width: 100%;
       height: 100%;
@@ -167,7 +164,7 @@
   /* ---------- Aggiornamento dati via GitHub Actions ---------- */
   const GH_REPO = "Gesss26/ComboGesss";
   const GH_WORKFLOW = "update-data.yml";
-  const GH_TOKEN_KEY = "combogesss_gh_token"; // volutamente NON in KEYS: non finisce nei backup
+  const GH_TOKEN_KEY = "combogesss_gh_token";
   const GH_BRANCH_KEY = "combogesss_gh_branch";
   let updRunning = false;
 
@@ -188,13 +185,13 @@
     if (updRunning) return;
     const tok = ghToken();
     if (!tok) {
-      setUpd("⚠️ Serve il token GitHub: aprilo da Impostazioni");
+      setUpd("⚠️ Serve il token GitHub");
       alert("Per aggiornare i dati da qui serve un token GitHub (una sola volta).\nTi porto in Impostazioni → Aggiornamento dati.");
       nav("impostazioni");
       return;
     }
     setUpdBusy(true);
-    setUpd("Avvio aggiornamento su GitHub…");
+    setUpd("Avvio su GitHub…");
     const base = "https://api.github.com/repos/" + GH_REPO + "/actions/workflows/" + GH_WORKFLOW;
     const startedAt = Date.now();
     try {
@@ -205,16 +202,16 @@
       });
       if (r.status !== 204) {
         let msg = "Errore " + r.status;
-        if (r.status === 401) msg = "Token non valido o scaduto";
-        else if (r.status === 403) msg = "Il token non ha il permesso Actions: Read and write";
-        else if (r.status === 404) msg = "Workflow o repository non trovato (controlla il token)";
-        else if (r.status === 422) msg = "Il workflow non ha 'workflow_dispatch' oppure il branch '" + ghBranch() + "' non esiste";
+        if (r.status === 401) msg = "Token non valido";
+        else if (r.status === 403) msg = "Permesso Actions mancante";
+        else if (r.status === 404) msg = "Workflow non trovato";
+        else if (r.status === 422) msg = "Branch '" + ghBranch() + "' non valido";
         setUpd("❌ " + msg);
         setUpdBusy(false);
         return;
       }
 
-      setUpd("⏳ In coda su GitHub…");
+      setUpd("⏳ In coda…");
       let run = null;
       for (let i = 0; i < 72 && !(run && run.status === "completed"); i++) {
         await sleep(5000);
@@ -226,40 +223,39 @@
           if (cand) {
             run = cand;
             const sec = Math.round((Date.now() - startedAt) / 1000);
-            setUpd(run.status === "in_progress" ? "⚙️ Aggiornamento in corso… " + sec + "s" : "⏳ In coda su GitHub… " + sec + "s");
+            setUpd(run.status === "in_progress" ? "⚙️ In corso " + sec + "s" : "⏳ In coda " + sec + "s");
           }
         } catch (_) {}
       }
 
       if (!run || run.status !== "completed") {
-        setUpd("⌛ Ancora in corso su GitHub: riprova tra poco con 'Aggiorna Dati'");
+        setUpd("⌛ Ancora in corso");
         setUpdBusy(false);
         return;
       }
       if (run.conclusion !== "success") {
-        setUpd("❌ Il workflow è terminato con errore (" + run.conclusion + "). Controlla su GitHub → Actions");
+        setUpd("❌ Errore " + run.conclusion);
         setUpdBusy(false);
         return;
       }
 
-      for (let s = 30; s > 0; s--) { setUpd("✅ Dati aggiornati. Pubblicazione sul sito… " + s + "s"); await sleep(1000); }
-      setUpd("📥 Ricarico i dati nell'app…");
+      for (let s = 30; s > 0; s--) { setUpd("✅ Pubblicazione… " + s + "s"); await sleep(1000); }
+      setUpd("📥 Ricarico…");
       try { if (typeof autoLoadComboGesssData === "function") await autoLoadComboGesssData(true); } catch (_) {}
       const d = new Date();
-      setUpd("✅ Aggiornato alle " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"));
+      setUpd("✅ Aggiornato " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"));
     } catch (e) {
-      setUpd("❌ Errore di rete: " + (e && e.message ? e.message : e));
+      setUpd("❌ Errore di rete");
     }
     setUpdBusy(false);
   }
 
-  /* Esagono centrale + 6 esagoni disposti sui suoi 6 lati */
   const HIVE_CELLS = [
     { pos: "center", go: "palinsesto",   ico: "📅", t: "Palinsesto",    c: "#22d3ee", sid: "cg-s-pal" },
     { pos: "top",    go: "impostazioni", ico: "⚙️", t: "Impostazioni",  c: "#a78bfa", sid: "cg-s-imp" },
     { pos: "tr",     go: "top3",         ico: "🏆", t: "Top 3 All",     c: "#f59e0b", sid: "cg-s-top" },
     { pos: "br",     go: "schedina",     ico: "🎟️", t: "Schedina",      c: "#fbbf24", sid: "cg-s-sch" },
-    { pos: "bot",    act: "update",      ico: "🔄", t: "Aggiorna Dati", c: "#38bdf8", sid: "cg-s-upd", def: "Scarica gli ultimi dati" },
+    { pos: "bot",    act: "update",      ico: "🔄", t: "Aggiorna Dati", c: "#38bdf8", sid: "cg-s-upd", def: "Aggiorna dati" },
     { pos: "bl",     go: "conto",        ico: "💰", t: "Conto",         c: "#34d399", sid: "cg-s-conto" },
     { pos: "tl",     go: "pengwin",      ico: "🐧", t: "Pengwin",       c: "#60a5fa", sid: "cg-s-pg" }
   ];
@@ -344,6 +340,7 @@
     $("#cg-pin-in").addEventListener("keydown", e => { if (e.key === "Enter") check(); });
     setTimeout(() => { const inp = $("#cg-pin-in"); if (inp) inp.focus(); }, 50);
   }
+
   function go(v) {
     if (v === "schedina") { if (window.CGSchedina) window.CGSchedina.open(); return; }
     if (!VIEWS.includes(v)) v = "home";
@@ -366,30 +363,30 @@
     if (typeof getTodayStr === "function") return getTodayStr();
     const d = new Date(); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
   }
+
   function refreshHome() {
     const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
-    const pin = getContoPin();
     if (!contoUnlocked) {
-      set("cg-s-conto", "🔒 Protetto da password");
+      set("cg-s-conto", "🔒 Protetto");
     } else if (window.CGConto) {
       const s = window.CGConto.getSummary(), f = window.CGConto.fmt;
-      set("cg-s-conto", `Saldo ${f(s.balance)} · P/L ${f(s.pl, true)}`);
+      set("cg-s-conto", `Saldo ${f(s.balance)}`);
     }
-    let pal = "Caricamento dati…";
+    let pal = "Caricamento…";
     try {
       const rbl = state.roundsByLeague || {}, keys = Object.keys(rbl);
       if (keys.length) {
         const td = todayStr(); let n = 0;
         keys.forEach(k => (rbl[k] || []).forEach(r => (r.matches || []).forEach(m => { if (m.date === td) n++; })));
-        pal = n ? `${n} partite oggi · ${keys.length} camp.` : `0 partite oggi · ${keys.length} camp.`;
+        pal = n ? `${n} partite oggi` : `${keys.length} campionati`;
       }
     } catch (_) {}
     set("cg-s-pal", pal);
     const d = window.CGSchedina ? window.CGSchedina.getDefaults() : { target: 3 };
-    set("cg-s-sch", `Quota ${d.target} · ${savedCount()} salvate`);
-    set("cg-s-imp", "Preferenze e backup");
+    set("cg-s-sch", `Quota ${d.target} · ${savedCount()} salv.`);
+    set("cg-s-imp", "Preferenze");
     set("cg-s-pg", window.CGPengwin ? window.CGPengwin.getSummary() : "Top campionati");
-    set("cg-s-top", "Top 3 12+Under 4,5");
+    set("cg-s-top", "12+Under 4,5");
     const st = document.getElementById("dataStatusText"); set("cg-h-status", st ? st.textContent.trim().slice(0, 90) : "");
     const v = document.getElementById("appVersion"); set("cg-h-foot", v ? v.textContent : "");
   }
@@ -397,7 +394,7 @@
   function sel(id, opts, cur) { return `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${l}</option>`).join("")}</select>`; }
 
   function renderSettings() {
-    const S = loadSet(), pin = getContoPin();
+    const S = loadSet();
     const O = window.CGSchedina ? window.CGSchedina.OPTS : null, D = window.CGSchedina ? window.CGSchedina.getDefaults() : null;
     const sched = O ? `<div class="cg-card"><h3>🎟️ Schedina — valori predefiniti</h3><div class="cg-set"><label>Quota target<input id="sd-target" type="number" step="0.1" min="1.2" value="${D.target}"></label><label>Tolleranza${sel("sd-tol", O.tol, D.tol)}</label><label>Eventi min${sel("sd-minLegs", O.min, D.minLegs)}</label><label>Eventi max${sel("sd-maxLegs", O.max, D.maxLegs)}</label><label>Modalità${sel("sd-mode", O.mode, D.mode)}</label><label>Fonte stime${sel("sd-source", O.source, D.source)}</label><label>Ambito${sel("sd-scope", O.scope, D.scope)}</label><label>Prob. minima${sel("sd-minPct", O.pct, D.minPct)}</label><label class="cg-chk"><input id="sd-includeFair" type="checkbox" ${D.includeFair ? "checked" : ""}> Includi quote equa</label></div><div class="cg-row"><button class="cg-btn" data-set="resetdef">↺ Ripristina valori di fabbrica</button></div><div class="cg-hint">Si salvano da soli e vengono usati ogni volta che apri il generatore.</div></div>` : "";
 
@@ -526,8 +523,12 @@
       const done = () => location.reload();
       try {
         const jobs = [];
-        if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) jobs.push(navigator.serviceWorker.getRegistrations().then(rs => Promise.all(rs.map(r => r.unregister()))));
-        if (window.caches && caches.keys) jobs.push(caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))));
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(rs => Promise.all(rs.map(r => r.unregister()))));
+        }
+        if (window.caches && caches.keys) {
+          jobs.push(caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))));
+        }
         Promise.all(jobs).then(done, done);
       } catch (_) { done(); }
     }
@@ -550,5 +551,3 @@
   else init();
 })();
 ```[cite: 2]
-
-*(Nota: se usi il Service Worker `sw.js`, ricordati di aggiornare la versione della cache al suo interno per vedere subito il nuovo layout anche da installazione PWA).*
