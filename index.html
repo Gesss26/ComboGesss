@@ -714,7 +714,16 @@
       </div>
       <div id="topAllFilters" style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 18px"></div>
     </div>
-    <div id="topAllContainer" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px"></div>
+    <style>
+      #topAllContainer .ta-layout{display:flex;align-items:flex-start;gap:12px}
+      #topAllContainer .ta-left{flex:0 0 400px;max-width:100%;position:sticky;top:12px}
+      #topAllContainer .ta-right{flex:1 1 0;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+      @media (max-width:1000px){
+        #topAllContainer .ta-layout{flex-direction:column}
+        #topAllContainer .ta-left{flex:none;width:100%;position:static}
+      }
+    </style>
+    <div id="topAllContainer"></div>
   </section>
 
   <script>
@@ -2608,7 +2617,7 @@
       return '<div role="button" tabindex="0" onclick="cgTopAllOpenMatch(\'' + code + '\',\'' + esc(m.id) + '\')" '
         + 'onkeydown="if(event.key===\'Enter\'){cgTopAllOpenMatch(\'' + code + '\',\'' + esc(m.id) + '\')}" '
         + 'style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:rgba(2,8,23,.6);border:1px solid rgba(100,116,139,.35)">'
-        + '<span style="font-size:18px">' + medals[i] + '</span>'
+        + (medals[i] ? '<span style="font-size:18px">' + medals[i] + '</span>' : '<span style="width:22px;text-align:center;font-size:12px;font-weight:800;color:#94a3b8">' + (i + 1) + '</span>')
         + '<span style="flex:1;min-width:0">'
         + (tagHtml ? '<span style="display:flex;align-items:center;gap:5px;font-size:10px;font-weight:700;color:#67e8f9;margin-bottom:1px">' + tagHtml + '</span>' : '')
         + '<span style="display:block;font-size:13px;font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.home) + ' <span style="color:#64748b;font-weight:400">vs</span> ' + esc(m.away) + '</span>'
@@ -2705,14 +2714,16 @@
       renderChips(chips);
       if (all.length) {
         all.sort(function (p, q) { return q.x.best - p.x.best || matchSortKey(p.x.m) - matchSortKey(q.x.m); });
-        html = '<div class="glass-card rounded-2xl p-3.5" style="display:flex;flex-direction:column;gap:8px;border:1px solid rgba(250,204,21,.55)">'
+        html = '<div class="ta-layout">'
+          + '<div class="ta-left"><div class="glass-card rounded-2xl p-3.5" style="display:flex;flex-direction:column;gap:8px;border:1px solid rgba(250,204,21,.55)">'
           + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:800;color:#fff;font-size:14px">'
-          + '<span>🌍 Top 3 Miste</span>'
+          + '<span>🌍 Top 10 Miste</span>'
           + '<span style="font-size:10px;font-weight:600;color:#94a3b8">tutti i campionati</span></div>'
-          + all.slice(0, 3).map(function (e, i) {
+          + all.slice(0, 10).map(function (e, i) {
             return rowHtml(e.x, i, e.code, renderFlagBadge(e.n, "w-4 h-3") + '<span>' + esc(e.lg.name) + '</span>');
           }).join("")
-          + '</div>' + html;
+          + '</div></div>'
+          + '<div class="ta-right">' + html + '</div></div>';
       }
       var sub = document.getElementById("topAllSubtitle");
       if (sub) sub.textContent = (topAll.mode === "today" ? "Partite di oggi (" + today + ")" : "Giornata corrente di ogni campionato")
