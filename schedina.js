@@ -5,7 +5,7 @@
   const LS_KEY = "combogesss_schedine";
   const ST = {
     target: 3, tol: 0.15, minLegs: 2, maxLegs: 4,
-    mode: "sicura", source: "media", scope: "7d", minPct: 60, includeFair: true,
+    mode: "sicura", source: "media", scope: "7d", minPct: 60, includeFair: true, pickMatches: "top",
     locked: {}, all: [], page: 0, tab: "gen", saved: {}
   };
 
@@ -19,8 +19,8 @@
     pct: [[50, "50%"], [60, "60%"], [70, "70%"], [80, "80%"]]
   };
   const DEF_KEY = "combogesss_schedina_defaults";
-  const DEF_FIELDS = ["target", "tol", "minLegs", "maxLegs", "mode", "source", "scope", "minPct", "includeFair"];
-  const DEF_FACTORY = { target: 3, tol: 0.15, minLegs: 2, maxLegs: 4, mode: "sicura", source: "media", scope: "7d", minPct: 60, includeFair: true };
+  const DEF_FIELDS = ["target", "tol", "minLegs", "maxLegs", "mode", "source", "scope", "minPct", "includeFair", "pickMatches"];
+  const DEF_FACTORY = { target: 3, tol: 0.15, minLegs: 2, maxLegs: 4, mode: "sicura", source: "media", scope: "7d", minPct: 60, includeFair: true, pickMatches: "top" };
   try {
     const d = JSON.parse(localStorage.getItem(DEF_KEY) || "null");
     if (d) DEF_FIELDS.forEach(k => { if (d[k] !== undefined) ST[k] = d[k]; });
@@ -36,24 +36,25 @@
      Si memorizzano le voci DISATTIVATE: così un campionato o una famiglia nuova
      risulta attiva di default. */
   const FLT_KEY = "combogesss_schedina_filters";
-  ST.offLeagues = {}; ST.offFamilies = {}; ST.families = [];
+  ST.offLeagues = {}; ST.offFamilies = {}; ST.offPlays = {}; ST.plays = [];
   try {
     const f = JSON.parse(localStorage.getItem(FLT_KEY) || "null");
-    if (f) { ST.offLeagues = f.offLeagues || {}; ST.offFamilies = f.offFamilies || {}; }
+    if (f) { ST.offLeagues = f.offLeagues || {}; ST.offFamilies = f.offFamilies || {}; ST.offPlays = f.offPlays || {}; }
   } catch (_) {}
   function saveFilters() {
-    try { localStorage.setItem(FLT_KEY, JSON.stringify({ offLeagues: ST.offLeagues, offFamilies: ST.offFamilies })); } catch (_) {}
+    try { localStorage.setItem(FLT_KEY, JSON.stringify({ offLeagues: ST.offLeagues, offFamilies: ST.offFamilies, offPlays: ST.offPlays })); } catch (_) {}
   }
   function allLeagues() {
     const out = [];
     if (typeof NATIONS !== "undefined") for (const n of NATIONS) for (const l of n.leagues) out.push({ code: l.code, name: l.name, flag: n.emojiFlag, flagUrl: n.flagUrl, country: n.name });
     return out;
   }
-  /* Le famiglie si leggono dai dati reali (qualche partita per campionato). */
-  function discoverFamilies() {
+  /* Le giocate si leggono dai dati reali (qualche partita per campionato).
+     Ogni voce è { label, family }: la famiglia serve solo a raggrupparle in griglia. */
+  function discoverPlays() {
     try {
       if (typeof window.computeMatchCandidates !== "function" || typeof state === "undefined") return;
-      const seen = new Set(ST.families.concat(Object.keys(ST.offFamilies)));
+      const seen = new Map(ST.plays.map(p => [p.label, p]));
       const rbl = state.roundsByLeague || {};
       for (const code of Object.keys(rbl)) {
         let n = 0;
@@ -61,13 +62,20 @@
           for (const m of round.matches) {
             if (m.ftResult) continue;
             const c = window.computeMatchCandidates(m, code, state.resultsRows);
-            (c.real || []).concat(c.dixon || []).forEach(x => { if (x.family) seen.add(x.family); });
+            (c.real || []).concat(c.dixon || []).forEach(x => { if (x.label && !seen.has(x.label)) seen.set(x.label, { label: x.label, family: x.family || "Altro" }); });
             if (++n >= 3) break;
           }
           if (n >= 3) break;
         }
       }
-      ST.families = Array.from(seen);
+      // le giocate già disattivate restano visibili anche se oggi non compaiono nei dati
+      Object.keys(ST.offPlays).forEach(l => { if (!seen.has(l)) seen.set(l, { label: l, family: "Altro" }); });
+      // migrazione una tantum dal vecchio filtro per famiglia
+      if (Object.keys(ST.offFamilies).length) {
+        seen.forEach(p => { if (ST.offFamilies[p.family]) ST.offPlays[p.label] = true; });
+        ST.offFamilies = {}; saveFilters();
+      }
+      ST.plays = Array.from(seen.values());
     } catch (_) {}
   }
   function settle(legs) {
@@ -172,7 +180,7 @@
       }
     }
     return list
-      .filter(x => !ST.offFamilies[x.family] && x.pct >= ST.minPct && x.odd >= 1.12 && (ST.includeFair || x.oddType === "Quota"))
+      .filter(x => !ST.offPlays[x.label] && x.pct >= ST.minPct && x.odd >= 1.12 && (ST.includeFair || x.oddType === "Quota"))
       .sort((a, b) => b.pct - a.pct)
       .slice(0, 6)
       .map(x => Object.assign({}, x, {
@@ -264,6 +272,13 @@
       if (!cur || (locked && !cur.locked)) bestByPair.set(k, { arr, locked });
     }
     const unique = perMatch.filter(arr => bestByPair.get(pairKey(arr[0].home, arr[0].away)).arr === arr);
+    // Scelta delle partite: per % più alta (ordine già corretto) oppure del tutto casuale
+    if (ST.pickMatches === "random") {
+      for (let i = unique.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [unique[i], unique[j]] = [unique[j], unique[i]];
+      }
+    }
     const pool = unique.slice(0, 28);
     for (const arr of unique.slice(28)) if (arr.some(l => ST.locked[l.key])) pool.push(arr);
 
@@ -284,7 +299,7 @@
   }
 
   function generate() {
-    discoverFamilies(); renderFilters();
+    discoverPlays(); renderFilters();
     $("#sk-results").innerHTML = `<div class="sk-msg">Calcolo in corso…</div>`;
     setTimeout(() => {
       try { run(); } catch (e) {
@@ -343,7 +358,7 @@
     const info = ST.info || {};
     if (!ST.all.length) {
       box.innerHTML = `<div class="sk-msg">Nessuna schedina trovata (${info.matches || 0} partite, ${info.withPicks || 0} con giocate valide).<br>
-        Controlla anche i filtri su campionati e famiglie. Prova ad allargare la tolleranza, abbassare la probabilità minima, ampliare l’ambito o aumentare il numero di eventi.${Object.keys(ST.locked).length ? "<br>Hai eventi bloccati: prova a sbloccarne qualcuno." : ""}</div>`;
+        Controlla anche i filtri su campionati e giocate. Prova ad allargare la tolleranza, abbassare la probabilità minima, ampliare l’ambito o aumentare il numero di eventi.${Object.keys(ST.locked).length ? "<br>Hai eventi bloccati: prova a sbloccarne qualcuno." : ""}</div>`;
       return;
     }
     ST.saved = ST.saved || {};
@@ -401,7 +416,7 @@
             const I = window.cgCheckInternals, cur = I && I.snaps();
             if (cur) { for (const [k, v] of Object.entries(d.snapshots || {})) if (!cur[k]) { cur[k] = v; nSnap++; } I.persist(); }
           } catch (_) {}
-          try { const fl = JSON.parse(localStorage.getItem(FLT_KEY) || "null"); if (fl) { ST.offLeagues = fl.offLeagues || {}; ST.offFamilies = fl.offFamilies || {}; } } catch (_) {}
+          try { const fl = JSON.parse(localStorage.getItem(FLT_KEY) || "null"); if (fl) { ST.offLeagues = fl.offLeagues || {}; ST.offFamilies = fl.offFamilies || {}; ST.offPlays = fl.offPlays || {}; } } catch (_) {}
           renderFilters(); renderHistory();
           alert(`Importazione completata: ${nSch} schedine e ${nSnap} snapshot aggiunti. Filtri e impostazioni ripristinati.`);
         } catch (e) { alert("Importazione non riuscita: " + e.message); }
@@ -497,9 +512,10 @@
     else if (act === "lg") { const c = t.dataset.code; if (ST.offLeagues[c]) delete ST.offLeagues[c]; else ST.offLeagues[c] = true; saveFilters(); renderFilters(); }
     else if (act === "lg-all") { ST.offLeagues = {}; saveFilters(); renderFilters(); }
     else if (act === "lg-none") { allLeagues().forEach(l => ST.offLeagues[l.code] = true); saveFilters(); renderFilters(); }
-    else if (act === "fam") { const f = t.dataset.fam; if (ST.offFamilies[f]) delete ST.offFamilies[f]; else ST.offFamilies[f] = true; saveFilters(); renderFilters(); }
-    else if (act === "fam-all") { ST.offFamilies = {}; saveFilters(); renderFilters(); }
-    else if (act === "fam-none") { ST.families.forEach(f => ST.offFamilies[f] = true); saveFilters(); renderFilters(); }
+    else if (act === "play") { const p = t.dataset.play; if (ST.offPlays[p]) delete ST.offPlays[p]; else ST.offPlays[p] = true; saveFilters(); renderFilters(); }
+    else if (act === "play-all") { ST.offPlays = {}; saveFilters(); renderFilters(); }
+    else if (act === "play-none") { ST.plays.forEach(p => ST.offPlays[p.label] = true); saveFilters(); renderFilters(); }
+    else if (act === "pick") { ST.pickMatches = ST.pickMatches === "random" ? "top" : "random"; renderFilters(); }
     else if (act === "chip") { $("#sk-target").value = t.dataset.v; ST.target = +t.dataset.v; }
   }
 
@@ -518,7 +534,7 @@
 
   function renderFilters() {
     const lgs = allLeagues();
-    const lb = $("#sk-lg-box"), fb = $("#sk-fam-box");
+    const lb = $("#sk-lg-box"), fb = $("#sk-play-box"), pb = $("#sk-pick-box");
     if (lb) {
       const on = lgs.filter(l => !ST.offLeagues[l.code]).length;
       lb.innerHTML = `
@@ -529,17 +545,36 @@
         <div class="sk-grid">${lgs.map(l => `<button type="button" class="sk-tile ${ST.offLeagues[l.code] ? "off" : "on"}" data-act="lg" data-code="${esc(l.code)}" title="${esc(l.country)}"><span class="sk-tile-f">${l.flagUrl ? `<img src="${esc(l.flagUrl)}" alt="${esc(l.country)}" loading="lazy" data-f="${esc(l.flag || "")}" onerror="this.replaceWith(document.createTextNode(this.dataset.f))">` : esc(l.flag || "")}</span><span>${esc(l.name)}</span></button>`).join("")}</div>
         <div class="sk-dim sk-small sk-hint">Con ambito “Campionato selezionato” questa griglia viene ignorata.</div>`;
     }
+    if (pb) {
+      const rnd = ST.pickMatches === "random";
+      pb.innerHTML = `
+        <div class="sk-fh"><b>🎚️ Scelta delle partite</b></div>
+        <div class="sk-sw-row">
+          <span class="${rnd ? "sk-dim" : "sk-sw-on"}">📈 % più alta</span>
+          <button type="button" class="sk-switch ${rnd ? "right" : ""}" data-act="pick" role="switch" aria-checked="${rnd}" aria-label="Scelta delle partite"><i></i></button>
+          <span class="${rnd ? "sk-sw-on" : "sk-dim"}">🎲 Casuale</span>
+        </div>
+        <div class="sk-dim sk-small sk-hint">${rnd
+          ? "Le partite vengono pescate a caso tra quelle valide: a ogni “Genera” otterrai schedine diverse."
+          : "Si scelgono le partite con la percentuale più alta sulla giocata."}</div>`;
+    }
     if (fb) {
-      const fams = ST.families;
-      const on = fams.filter(f => !ST.offFamilies[f]).length;
+      const plays = ST.plays;
+      const on = plays.filter(p => !ST.offPlays[p.label]).length;
+      const groups = [];
+      plays.forEach(p => {
+        let g = groups.find(x => x.family === p.family);
+        if (!g) groups.push(g = { family: p.family, items: [] });
+        g.items.push(p);
+      });
       fb.innerHTML = `
         <div class="sk-fh">
-          <b>🎯 Famiglie di giocate <span class="sk-dim sk-small">${fams.length ? `${on}/${fams.length} attive` : ""}</span></b>
-          <span><button class="sk-btn sk-mini" data-act="fam-all">Tutte</button> <button class="sk-btn sk-mini" data-act="fam-none">Nessuna</button></span>
+          <b>🎯 Giocate <span class="sk-dim sk-small">${plays.length ? `${on}/${plays.length} attive` : ""}</span></b>
+          <span><button class="sk-btn sk-mini" data-act="play-all">Tutte</button> <button class="sk-btn sk-mini" data-act="play-none">Nessuna</button></span>
         </div>
-        ${fams.length
-          ? `<div class="sk-grid sk-grid-f">${fams.map(f => `<button type="button" class="sk-tile ${ST.offFamilies[f] ? "off" : "on"}" data-act="fam" data-fam="${esc(f)}"><span>${esc(f)}</span></button>`).join("")}</div>`
-          : `<div class="sk-dim sk-small">Le famiglie compaiono appena i dati sono caricati (si aggiornano anche premendo “Genera”).</div>`}`;
+        ${plays.length
+          ? groups.map(g => `<div class="sk-gh">${esc(g.family)}</div><div class="sk-grid sk-grid-f">${g.items.map(p => `<button type="button" class="sk-tile ${ST.offPlays[p.label] ? "off" : "on"}" data-act="play" data-play="${esc(p.label)}"><span>${esc(p.label)}</span></button>`).join("")}</div>`).join("")
+          : `<div class="sk-dim sk-small">Le giocate compaiono appena i dati sono caricati (si aggiornano anche premendo “Genera”).</div>`}`;
     }
   }
 
@@ -581,15 +616,16 @@
             <label>Prob. minima evento<select id="sk-pct">${opt(OPTS.pct, ST.minPct)}</select></label>
             <label class="sk-check"><input id="sk-fair" type="checkbox" ${ST.includeFair ? "checked" : ""}> Includi quote equa (stimate)</label>
           </div>
+          <div class="sk-card sk-fcard" id="sk-pick-box"></div>
           <div class="sk-card sk-fcard" id="sk-lg-box"></div>
-          <div class="sk-card sk-fcard" id="sk-fam-box"></div>
+          <div class="sk-card sk-fcard" id="sk-play-box"></div>
           <button class="sk-btn sk-primary sk-wide" data-act="gen">⚡ Genera schedine</button>
           <div id="sk-results"><div class="sk-msg">Imposta i parametri e premi “Genera”. Puoi bloccare 🔒 un evento e rigenerare per tenerlo fisso.</div></div>
         </div>
         <div id="sk-history" style="display:none"></div>
       </div>`;
     document.body.appendChild(ov);
-    discoverFamilies(); renderFilters();
+    discoverPlays(); renderFilters();
     ov.addEventListener("click", onClick);
     ov.addEventListener("change", onChange);
     ov.addEventListener("input", e => { if (e.target.id === "sk-target") onChange(e); });
@@ -656,6 +692,12 @@
       #sk-overlay .sk-tile.off{filter:brightness(.5);border-color:rgba(56,189,248,.18);box-shadow:none}
       #sk-overlay .sk-tile:hover{border-color:#22d3ee}
       #sk-overlay .sk-hint{margin-top:6px}
+      #sk-overlay .sk-gh{margin:8px 0 4px;font-size:calc(10px * var(--cg-fs,1));text-transform:uppercase;letter-spacing:.06em;color:#86b3d8}
+      #sk-overlay .sk-sw-row{display:flex;align-items:center;gap:10px;font-size:calc(13px * var(--cg-fs,1));font-weight:700}
+      #sk-overlay .sk-sw-on{color:#67e8f9}
+      #sk-overlay .sk-switch{position:relative;width:46px;height:24px;border-radius:999px;border:1px solid rgba(34,211,238,.55);background:linear-gradient(135deg,rgba(8,145,178,.45),rgba(37,99,235,.45));cursor:pointer;padding:0;flex:none}
+      #sk-overlay .sk-switch i{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#e6f4ff;box-shadow:0 0 8px rgba(34,211,238,.6);transition:transform .18s}
+      #sk-overlay .sk-switch.right i{transform:translateX(22px)}
       @media(max-width:560px){#sk-overlay .sk-leg{grid-template-columns:1fr auto;} #sk-overlay .sk-ico{grid-column:2}}
     `;
     document.head.appendChild(s);
