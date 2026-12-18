@@ -26,7 +26,7 @@
   <!-- Tailwind compilato (tailwind.css). Se il file non c'è ancora, si usa il CDN come ripiego -->
   <link rel="stylesheet" href="tailwind.css"
         onerror="var s=document.createElement('script');s.src='https://cdn.tailwindcss.com';document.head.appendChild(s);" />
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     body {
       background-color: #0b0f17;
@@ -78,14 +78,8 @@
     }
 
     @keyframes cgGoldPulse {
-      0%, 100% {
-        box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.45), 0 0 14px rgba(250, 204, 21, 0.28);
-        transform: scale(1);
-      }
-      50% {
-        box-shadow: 0 0 0 5px rgba(250, 204, 21, 0.12), 0 0 22px rgba(250, 204, 21, 0.55);
-        transform: scale(1.02);
-      }
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.03); }
     }
 
     @keyframes cgBombBounce {
@@ -101,7 +95,9 @@
       color: #facc15 !important;
       border-color: rgba(250, 204, 21, 0.75) !important;
       background: linear-gradient(135deg, rgba(250, 204, 21, 0.22), rgba(245, 158, 11, 0.12)) !important;
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.4);
       animation: cgGoldPulse 1.6s infinite ease-in-out;
+      will-change: transform;
     }
 
     @keyframes cgBlink {
@@ -172,7 +168,6 @@
         radial-gradient(900px 640px at 96% 8%, rgba(59, 130, 246, 0.26), transparent 60%),
         radial-gradient(900px 700px at 55% 112%, rgba(14, 165, 233, 0.20), transparent 62%),
         linear-gradient(160deg, #020617 0%, #061634 45%, #031b30 100%);
-      background-attachment: fixed;
       position: relative;
     }
 
@@ -271,6 +266,31 @@
       #techBgLayer .cgScanline { animation: none; }
     }
 
+
+    /* ===== PERFORMANCE: dispositivi touch / schermi piccoli ===== */
+    @media (hover: none), (max-width: 1024px) {
+      body::after,
+      #techBgLayer::before,
+      #techBgLayer::after,
+      #techBgLayer .cgScanline { animation: none !important; }
+      body::after { display: none; }
+      #techBgLayer .cgScanline { display: none; }
+      .glass-card::before, .glass-card::after { display: none; }
+      h1 { filter: none; }
+      #liveClockTime { text-shadow: none; }
+    }
+    body::after, #techBgLayer::before { will-change: transform; }
+
+    /* Le card fuori schermo non vengono disegnate finché non servono */
+    #matchesList > [role="button"] {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 190px;
+    }
+    /* Pausa animazioni quando la scheda è in background */
+    html.cg-hidden *, html.cg-hidden *::before, html.cg-hidden *::after {
+      animation-play-state: paused !important;
+    }
+
     main { position: relative; z-index: 1; }
 
     h1, h2, h3, #liveClockTime {
@@ -299,10 +319,8 @@
 
     .glass-card {
       position: relative;
-      background: linear-gradient(180deg, rgba(9, 32, 64, 0.70) 0%, rgba(4, 16, 38, 0.82) 100%);
+      background: linear-gradient(180deg, rgba(9, 32, 64, 0.88) 0%, rgba(4, 16, 38, 0.94) 100%);
       border: 1px solid rgba(56, 189, 248, 0.24);
-      -webkit-backdrop-filter: blur(10px);
-      backdrop-filter: blur(10px);
       box-shadow: inset 0 1px 0 rgba(165, 243, 252, 0.08), 0 0 24px rgba(14, 165, 233, 0.07);
     }
     .glass-card::before,
@@ -1584,6 +1602,28 @@
       let loadedAny = false;
       let resultsLoaded = false;
 
+      // Avvio rapido: se ci sono dati salvati sul dispositivo li mostro subito,
+      // poi scarico e leggo i file aggiornati senza bloccare lo schermo.
+      let paintedFromCache = false;
+      if (!forceReload) {
+        try {
+          const cRes = (await cgDB.get("combogesss_results")) || [];
+          const cFix = (await cgDB.get("combogesss_fixtures")) || [];
+          if (cRes.length || cFix.length) {
+            state.resultsRows = cRes;
+            state.fixturesRows = cFix;
+            state.roundsByLeague = organizeMatchesIntoRounds(cRes, cFix);
+            const lr = state.roundsByLeague[state.selectedLeagueCode] || [];
+            state.selectedRound = pickDefaultRound(lr);
+            statusEl.textContent = `Dati salvati: ${cRes.length} risultati • ${cFix.length} partite future (aggiornamento in corso…)`;
+            await renderAll();
+            paintedFromCache = true;
+            // lascio respirare il browser prima del download/parsing pesante
+            await new Promise(r => setTimeout(r, 50));
+          }
+        } catch (_) {}
+      }
+
       for (const src of sources) {
         if (src.onlyIfMissing && resultsLoaded) continue;
         try {
@@ -1625,17 +1665,22 @@
         } catch (_) {}
       }
 
-      state.roundsByLeague = organizeMatchesIntoRounds(state.resultsRows, state.fixturesRows);
-      const leagueRounds = state.roundsByLeague[state.selectedLeagueCode] || [];
-      state.selectedRound = pickDefaultRound(leagueRounds);
+      if (!(paintedFromCache && !loadedAny)) {
+        const keepRound = state.selectedRound;
+        state.roundsByLeague = organizeMatchesIntoRounds(state.resultsRows, state.fixturesRows);
+        const leagueRounds = state.roundsByLeague[state.selectedLeagueCode] || [];
+        state.selectedRound = (paintedFromCache && leagueRounds.some(r => r.roundNumber === keepRound))
+          ? keepRound : pickDefaultRound(leagueRounds);
+      }
 
-      if (loadedAny) {
+      if (loadedAny || paintedFromCache) {
         statusEl.textContent = `Dati caricati: ${state.resultsRows.length} risultati • ${state.fixturesRows.length} partite future`;
       } else {
         statusEl.textContent = "Anteprima dati (esegui update_combogesss_data.py o carica Excel/CSV)";
       }
 
-      await renderAll();
+      if (!(paintedFromCache && !loadedAny)) await renderAll();
+      else if (typeof window.cgHomeRefresh === "function") window.cgHomeRefresh();
     }
 
     function mergeResultRows(oldRows, newRows) {
@@ -2045,6 +2090,7 @@
       if (window.cgCheckModule && typeof window.cgCheckModule.onRender === "function") {
         await window.cgCheckModule.onRender();
       }
+      if (typeof window.cgHomeRefresh === "function") window.cgHomeRefresh();
     }
 
     (function initCheckFeature() {
@@ -2543,7 +2589,11 @@
 
       window.addEventListener("DOMContentLoaded", async () => {
         updateClock();
-        setInterval(updateClock, 1000);
+        setInterval(function () { if (!document.hidden) updateClock(); }, 1000);
+        document.addEventListener("visibilitychange", function () {
+          document.documentElement.classList.toggle("cg-hidden", document.hidden);
+          if (!document.hidden) updateClock();
+        });
         try { await loadSnapshotsFromStorageAndGitHub(); }
         catch (e) { console.warn("Snapshot non caricati:", e); }
         try { await autoLoadComboGesssData(); }
@@ -2786,7 +2836,6 @@
   <script src="./statistiche-partita.js"></script>
   <script src="./formazioni.js"></script>
   <script src="./schedina.js"></script>
-  <script src="./live.js"></script>
   <script src="./conto.js"></script>
   <script src="./pengwin.js"></script>
   <script src="./home.js"></script>

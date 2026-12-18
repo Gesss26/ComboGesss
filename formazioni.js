@@ -306,5 +306,20 @@
     };
   }
 
-  load().then(function () { window.cgFormazioniFill(document); });
+  // Excel + HTML delle formazioni sono pesanti da leggere: parto quando il browser è libero,
+  // non durante l'avvio. Le card si riempiono appena i dati sono pronti.
+  var started = false, resolveFirst;
+  readyP = new Promise(function (res) { resolveFirst = res; });
+  function start() {
+    if (started) return;
+    started = true;
+    load().then(function () { window.cgFormazioniFill(document); resolveFirst(); });
+  }
+  var origReady = window.cgFormazioniReady;
+  window.cgFormazioniReady = function () { start(); return readyP; };   // schermata statistiche aperta prima del previsto
+  window.addEventListener("load", function () {
+    if (window.requestIdleCallback) requestIdleCallback(start, { timeout: 3000 });
+    else setTimeout(start, 1500);
+  });
+  if (document.readyState === "complete") start();
 })();

@@ -376,8 +376,14 @@
     try {
       const rbl = state.roundsByLeague || {}, keys = Object.keys(rbl);
       if (keys.length) {
-        const td = todayStr(); let n = 0;
-        keys.forEach(k => (rbl[k] || []).forEach(r => (r.matches || []).forEach(m => { if (m.date === td) n++; })));
+        let n;
+        const td = todayStr();
+        if (refreshHome._c && refreshHome._c.rbl === rbl && refreshHome._c.td === td) { n = refreshHome._c.n; }
+        else {
+          n = 0;
+          keys.forEach(k => (rbl[k] || []).forEach(r => (r.matches || []).forEach(m => { if (m.date === td) n++; })));
+          refreshHome._c = { rbl, td, n };
+        }
         pal = n ? `${n} partite oggi` : `${keys.length} campionati`;
       }
     } catch (_) {}
@@ -544,7 +550,22 @@
     try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
     const sv = loadSet().startView;
     go(VIEWS.includes(sv) ? sv : "home");
-    setInterval(() => { if (current === "home") refreshHome(); updateNav(); }, 300);
+    // La Home si aggiorna solo quando la apro o la rivedo (menù, ritorno da card/schedina,
+    // fine caricamento dati, ritorno sulla scheda del browser), non più a intervalli.
+    // Resta solo un controllo leggerissimo per mostrare/nascondere il tasto Home.
+    setInterval(() => { if (!document.hidden) updateNav(); }, 1500);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (current === "home") refreshHome(); updateNav(); } });
+    window.addEventListener("hashchange", updateNav);
+    window.cgHomeRefresh = () => { if (current === "home") refreshHome(); };
+    // Ritorno dalla scheda statistiche di una partita o dalla schedina
+    const afterClose = (obj, name) => {
+      if (!obj || typeof obj[name] !== "function" || obj[name]._cgHome) return;
+      const orig = obj[name];
+      obj[name] = function () { const r = orig.apply(this, arguments); setTimeout(() => { if (current === "home") refreshHome(); updateNav(); }, 0); return r; };
+      obj[name]._cgHome = true;
+    };
+    afterClose(window, "closeMatchStatsScreen");
+    afterClose(window.CGSchedina, "close");
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

@@ -254,14 +254,40 @@
     return Number.isFinite(hg) && Number.isFinite(ag);
   }
 
+  // Indice per squadra: costruito una volta sola per ogni elenco di risultati,
+  // così ogni partita non deve più rileggere tutte le righe del database.
+  const teamIndexCache = new WeakMap();
+  function getTeamIndex(rows) {
+    let idx = teamIndexCache.get(rows);
+    if (idx && idx.len === rows.length) return idx;
+    const byTeam = new Map();
+    const add = (name, entry) => {
+      let arr = byTeam.get(name);
+      if (!arr) { arr = []; byTeam.set(name, arr); }
+      arr.push(entry);
+    };
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const h = String(r.HomeTeam || r.Home || "").trim().toLowerCase();
+      const a = String(r.AwayTeam || r.Away || "").trim().toLowerCase();
+      const entry = { r, rowIndex: i };
+      if (h) add(h, entry);
+      if (a && a !== h) add(a, entry);
+    }
+    idx = { len: rows.length, byTeam, leagues: new Map() };
+    teamIndexCache.set(rows, idx);
+    return idx;
+  }
+
   function collectTeamHistoricalMatches(teamName, leagueCode, resultsRows) {
     const target = String(teamName || "").trim().toLowerCase();
     const divTarget = String(leagueCode || "").trim().toUpperCase();
     const rows = Array.isArray(resultsRows) ? resultsRows : [];
     const endOfToday = getEndOfTodayUtc();
+    const candidates = getTeamIndex(rows).byTeam.get(target) || [];
 
-    return rows
-      .map((r, rowIndex) => {
+    return candidates
+      .map(({ r, rowIndex }) => {
         const div = String(r.Div || r.DivCode || "").trim().toUpperCase();
         if (divTarget && div && div !== divTarget) return null;
 
@@ -525,21 +551,31 @@
     const divTarget = String(leagueCode || "").trim().toUpperCase();
     const endOfToday = getEndOfTodayUtc();
 
-    const leagueRows = (Array.isArray(resultsRows) ? resultsRows : []).filter(r => {
-      const div = String(r.Div || r.DivCode || "").trim().toUpperCase();
-      if (divTarget && div && div !== divTarget) return false;
-      if (!isValidCompletedResult(r)) return false;
-      const dateTs = parseDateTimestamp(r.Date);
-      if (dateTs !== null && dateTs > endOfToday) return false;
-      return true;
-    });
+    // Medie del campionato: calcolate una sola volta per campionato (e per giorno)
+    const allRows = Array.isArray(resultsRows) ? resultsRows : [];
+    const lgCache = getTeamIndex(allRows).leagues;
+    const lgKey = divTarget + "|" + endOfToday;
+    let lgAvg = lgCache.get(lgKey);
+    if (!lgAvg) {
+      let n = 0, sumH = 0, sumA = 0;
+      for (const r of allRows) {
+        const div = String(r.Div || r.DivCode || "").trim().toUpperCase();
+        if (divTarget && div && div !== divTarget) continue;
+        if (!isValidCompletedResult(r)) continue;
+        const dateTs = parseDateTimestamp(r.Date);
+        if (dateTs !== null && dateTs > endOfToday) continue;
+        n++; sumH += Number(r.FTHG); sumA += Number(r.FTAG);
+      }
+      lgAvg = { n, sumH, sumA };
+      lgCache.set(lgKey, lgAvg);
+    }
 
     let leagueAvgHome = 1.48;
     let leagueAvgAway = 1.18;
 
-    if (leagueRows.length >= 10) {
-      leagueAvgHome = Math.max(0.6, leagueRows.reduce((s, r) => s + Number(r.FTHG), 0) / leagueRows.length);
-      leagueAvgAway = Math.max(0.5, leagueRows.reduce((s, r) => s + Number(r.FTAG), 0) / leagueRows.length);
+    if (lgAvg.n >= 10) {
+      leagueAvgHome = Math.max(0.6, lgAvg.sumH / lgAvg.n);
+      leagueAvgAway = Math.max(0.5, lgAvg.sumA / lgAvg.n);
     }
 
     const baseAvg = Math.max(0.5, (leagueAvgHome + leagueAvgAway) / 2);

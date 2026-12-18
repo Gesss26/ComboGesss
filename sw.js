@@ -1,5 +1,5 @@
 // Service worker ComboGesss — aumenta VERSION a ogni rilascio per forzare l'aggiornamento
-const VERSION = "cg-v9";
+const VERSION = "cg-v11";
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const SHELL_FILES = [
@@ -9,8 +9,9 @@ const SHELL_FILES = [
   "./schedina.js",
   "./conto.js",
   "./home.js",
+  "./pengwin.js",
+  "./formazioni.js",
   "./manifest.webmanifest",
-  "./tailwind.css",
   "./Splashscreen.png",
   "./icon-192.png",
   "./icon-512.png",
@@ -33,14 +34,22 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function isCacheableHttp(url) {
+  return url.protocol === "http:" || url.protocol === "https:";
+}
+
 // Rete prima (dati sempre aggiornati), cache se offline
 async function networkFirst(request, cacheName) {
   try {
-    // no-cache: salta la cache HTTP del browser/GitHub Pages, così vedi subito i file nuovi
     const fresh = await fetch(request, { cache: "no-cache" });
-    if (fresh && fresh.ok) {
+    const url = new URL(request.url);
+    if (fresh && fresh.ok && isCacheableHttp(url)) {
       const cache = await caches.open(cacheName);
-      cache.put(request, fresh.clone());
+      // Il parametro ?t=<timestamp> cambia a ogni richiesta: senza normalizzare, la cache
+      // si riempiva di copie dello stesso file Excel. Ora ne tiene una sola per file.
+      const clean = new URL(url.href);
+      clean.searchParams.delete("t");
+      cache.put(clean.href, fresh.clone()).catch(() => {});
     }
     return fresh;
   } catch (err) {
@@ -52,10 +61,19 @@ async function networkFirst(request, cacheName) {
 
 // Cache subito, aggiorna in background (librerie CDN, font, bandiere)
 async function staleWhileRevalidate(request) {
+  const url = new URL(request.url);
+  if (!isCacheableHttp(url)) {
+    return fetch(request);
+  }
   const cache = await caches.open(RUNTIME);
   const cached = await cache.match(request);
   const network = fetch(request)
-    .then((res) => { if (res && (res.ok || res.type === "opaque")) cache.put(request, res.clone()); return res; })
+    .then((res) => {
+      if (res && (res.ok || res.type === "opaque")) {
+        cache.put(request, res.clone()).catch(() => {});
+      }
+      return res;
+    })
     .catch(() => null);
   return cached || (await network) || Response.error();
 }
@@ -64,9 +82,9 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
+  if (!isCacheableHttp(url)) return;
 
   if (url.origin === self.location.origin) {
-    // File dati e pagine: rete prima
     event.respondWith(networkFirst(req, url.pathname.includes("/data/") ? RUNTIME : SHELL));
     return;
   }
