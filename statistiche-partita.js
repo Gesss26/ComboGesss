@@ -484,6 +484,30 @@
           mkItem("12 + Multigol 1-4", joint(p12, mg14, 1.07)),
           mkItem("12 + Multigol 2-5", joint(p12, mg25, 1.06))
         ]
+      },
+      {
+        title: "Fissa+GG/NG",
+        layout: "grid-3",
+        items: [
+          mkItem("1+GG", joint(p1, gg, 1.06)),
+          mkItem("X+GG", joint(px, gg, 1.06)),
+          mkItem("2+GG", joint(p2, gg, 1.06)),
+          mkItem("1+NG", joint(p1, ng, 1.06)),
+          mkItem("X+NG", joint(px, ng, 1.06)),
+          mkItem("2+NG", joint(p2, ng, 1.06))
+        ]
+      },
+      {
+        title: "DC+GG/NG",
+        layout: "grid-3",
+        items: [
+          mkItem("1X+GG", joint(p1X, gg, 1.06)),
+          mkItem("X2+GG", joint(pX2, gg, 1.06)),
+          mkItem("12+GG", joint(p12, gg, 1.06)),
+          mkItem("1X+NG", joint(p1X, ng, 1.06)),
+          mkItem("X2+NG", joint(pX2, ng, 1.06)),
+          mkItem("12+NG", joint(p12, ng, 1.06))
+        ]
       }
     ];
   }
