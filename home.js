@@ -1,26 +1,22 @@
-/* ComboGesss — Home a Nido d'Ape (Conto con Password, Palinsesto, Schedina, Impostazioni) */
+/* ComboGesss — Home a triangoli (Palinsesto, Top 3 All, Schedina, Aggiorna Dati) */
 (function () {
   "use strict";
 
-  const VIEWS = ["home", "palinsesto", "conto", "impostazioni", "top3", "pengwin"];
+  const VIEWS = ["home", "palinsesto", "impostazioni", "top3"];
   const SKEY = "combogesss_settings";
   const KEYS = ["combogesss_conto", "combogesss_schedine", "combogesss_schedina_defaults", SKEY];
   let current = "home";
-  let contoUnlocked = false;
 
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   function loadSet() { try { return JSON.parse(localStorage.getItem(SKEY) || "{}") || {}; } catch (_) { return {}; } }
   function saveSet(o) { try { localStorage.setItem(SKEY, JSON.stringify(o)); } catch (_) {} }
   function savedCount() { try { return (JSON.parse(localStorage.getItem("combogesss_schedine") || "[]") || []).length; } catch (_) { return 0; } }
-  const DEFAULT_PIN = "Gesss";
-  function getContoPin() { return String(loadSet().contoPin || DEFAULT_PIN).trim(); }
-
   const css = document.createElement("style");
   css.textContent = `
     body:not(.cg-v-palinsesto) > header, body:not(.cg-v-palinsesto) > main, body:not(.cg-v-palinsesto) > #checkSection { display: none !important; }
     .cg-page { display: none; position: relative; z-index: 2; width: 100%; min-height: 100vh; padding: 16px; box-sizing: border-box; color: #e6f4ff; font-family: "Exo 2", system-ui, sans-serif; }
-    body.cg-v-home #cg-home, body.cg-v-conto #cg-conto, body.cg-v-impostazioni #cg-imp, body.cg-v-pengwin #cg-pengwin { display: block; }
+    body.cg-v-home #cg-home, body.cg-v-impostazioni #cg-imp { display: block; }
     .cg-wrap { max-width: 880px; margin: 0 auto; }
     .cg-hero { text-align: center; padding: 10px 0 8px; }
     .cg-hero h1 { font-family: Orbitron, sans-serif; font-size:calc(28px * var(--cg-fs,1)); letter-spacing: .08em; margin: 4px 0 2px; text-shadow: 0 0 14px rgba(34,211,238,.55); }
@@ -28,108 +24,30 @@
     #cg-h-status { margin-top: 6px; font-size:calc(11px * var(--cg-fs,1)); color: #67e8f9; min-height: 14px; }
 
     /* =====================================================
-       STRUTTURA A NIDO D'APE (ALVEARE ESAGONALE)
+       STRUTTURA A TRIANGOLI (Palinsesto al centro)
        ===================================================== */
-    .cg-hive {
-      --hex-w: clamp(134px, 34vw, 210px);
-      --hex-h: calc(var(--hex-w) * 0.8660254);
-      --hex-gap: clamp(8px, 1.8vw, 14px);
-      --dx: calc(var(--hex-w) * 0.75 + var(--hex-gap) * 0.866);
-      --dy: calc(var(--hex-h) * 0.5 + var(--hex-gap) * 0.5);
-      position: relative;
-      width: calc(var(--hex-w) * 2.5 + var(--hex-gap) * 2);
-      height: calc(var(--hex-h) * 3 + var(--hex-gap) * 2.4);
-      max-width: 100%;
-      margin: 12px auto 6px;
-    }
+    .cg-hive { position: relative; width: min(100%, 600px, max(320px, calc((100vh - 220px) * 1.1547))); aspect-ratio: 2 / 1.7320508; margin: 14px auto 6px; }
+    .cg-hex-cell { --c: #22d3ee; --clip: polygon(50% 0%, 100% 100%, 0% 100%); position: absolute; width: 50%; height: 50%; transform: scale(.955); transition: transform .18s ease, filter .18s ease; filter: drop-shadow(0 0 12px color-mix(in srgb, var(--c) 30%, transparent)); pointer-events: none; }
+    .cg-hex-cell::before { content: ""; position: absolute; inset: 0; clip-path: var(--clip); background: color-mix(in srgb, var(--c) 75%, #fff 10%); }
+    .cg-hex-cell:hover, .cg-hex-cell:focus-within { z-index: 10; transform: scale(.99); filter: drop-shadow(0 0 22px color-mix(in srgb, var(--c) 65%, transparent)); }
+    .cg-pos-top { left: 25%; top: 0; }
+    .cg-pos-bl { left: 0; top: 50%; }
+    .cg-pos-br { left: 50%; top: 50%; }
+    .cg-pos-center { left: 25%; top: 50%; --clip: polygon(0% 0%, 100% 0%, 50% 100%); }
 
-    .cg-hex-cell {
-      --c: #22d3ee;
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: var(--hex-w);
-      height: var(--hex-h);
-      margin-left: calc(var(--hex-w) / -2);
-      margin-top: calc(var(--hex-h) / -2);
-      clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-      -webkit-clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-      background: color-mix(in srgb, var(--c) 68%, rgba(255,255,255,0.18));
-      padding: 2px;
-      box-sizing: border-box;
-      transition: transform .18s ease, filter .18s ease;
-      filter: drop-shadow(0 0 12px color-mix(in srgb, var(--c) 28%, transparent));
-    }
-
-    .cg-hex-cell:hover {
-      z-index: 10;
-      filter: drop-shadow(0 0 22px color-mix(in srgb, var(--c) 60%, transparent));
-    }
-
-    .cg-pos-center {
-      transform: translate(0, 0) scale(1.06);
-      z-index: 4;
-    }
-    .cg-pos-center:hover { transform: translate(0, 0) scale(1.11); }
-
-    .cg-pos-top { transform: translate(0, calc(-2 * var(--dy))); }
-    .cg-pos-top:hover { transform: translate(0, calc(-2 * var(--dy))) scale(1.05); }
-
-    .cg-pos-tr { transform: translate(var(--dx), calc(-1 * var(--dy))); }
-    .cg-pos-tr:hover { transform: translate(var(--dx), calc(-1 * var(--dy))) scale(1.05); }
-
-    .cg-pos-br { transform: translate(var(--dx), var(--dy)); }
-    .cg-pos-br:hover { transform: translate(var(--dx), var(--dy)) scale(1.05); }
-
-    .cg-pos-bot { transform: translate(0, calc(2 * var(--dy))); }
-    .cg-pos-bot:hover { transform: translate(0, calc(2 * var(--dy))) scale(1.05); }
-
-    .cg-pos-bl { transform: translate(calc(-1 * var(--dx)), var(--dy)); }
-    .cg-pos-bl:hover { transform: translate(calc(-1 * var(--dx)), var(--dy)) scale(1.05); }
-
-    .cg-pos-tl { transform: translate(calc(-1 * var(--dx)), calc(-1 * var(--dy))); }
-    .cg-pos-tl:hover { transform: translate(calc(-1 * var(--dx)), calc(-1 * var(--dy))) scale(1.05); }
-
-    .cg-tile {
-      width: 100%;
-      height: 100%;
-      clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-      -webkit-clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-      border: none;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      gap: 3px;
-      padding: 10px 22px;
-      box-sizing: border-box;
-      cursor: pointer;
-      color: #e6f4ff;
-      background: radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--c) 26%, #09224a), #031326 85%);
-      font-family: inherit;
-    }
-
-    .cg-pos-center .cg-tile {
-      background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 38%, #0c2e5e), #041933 88%);
-    }
+    .cg-tile { position: absolute; inset: 0; width: 100%; height: 100%; clip-path: var(--clip); border: none; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; text-align: center; gap: 3px; padding: 0 0 7%; cursor: pointer; pointer-events: auto; color: #e6f4ff; font-family: inherit; background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--c) 26%, #09224a), #031326 80%); }
+    /* bordo di 2px: il bottone è leggermente più piccolo del triangolo colorato */
+    .cg-tile { transform: scale(.965); transform-origin: 50% 66.67%; }
+    .cg-pos-center .cg-tile { justify-content: flex-start; padding: 7% 0 0; transform-origin: 50% 33.33%; background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 40%, #0c2e5e), #041933 85%); }
+    .cg-tile:focus-visible { filter: brightness(1.45); }
 
     .cg-tile.cg-busy { opacity: .75; cursor: progress; }
     .cg-tile.cg-busy .cg-ico { animation: cgSpin 1.1s linear infinite; }
     @keyframes cgSpin { to { transform: rotate(360deg); } }
 
-    .cg-ico { font-size: clamp(24px, 5.5vw, 34px); line-height: 1; filter: drop-shadow(0 0 8px var(--c)); }
-    .cg-t { font-family: Orbitron, sans-serif; font-size: clamp(11px, 2.5vw, 15px); font-weight: 800; letter-spacing: .04em; color: var(--c); line-height: 1.15; }
-    .cg-s { font-size: clamp(9.5px, 2vw, 11px); color: #b4d6f2; line-height: 1.2; max-width: 92%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-    @media (max-width: 440px) {
-      .cg-hive {
-        --hex-w: 36vw;
-        --hex-gap: 6px;
-      }
-      .cg-tile { padding: 6px 14px; gap: 2px; }
-      .cg-s { font-size: 9px; }
-    }
+    .cg-ico { font-size: clamp(22px, 6vw, 36px); line-height: 1; filter: drop-shadow(0 0 8px var(--c)); }
+    .cg-t { font-family: Orbitron, sans-serif; font-size: clamp(10.5px, 2.8vw, 16px); font-weight: 800; letter-spacing: .02em; color: var(--c); line-height: 1.15; }
+    .cg-s { font-size: clamp(9px, 2.2vw, 12px); color: #b4d6f2; line-height: 1.2; max-width: 68%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
     body:not(.cg-v-top3) #topAllSection { display: none !important; }
     #topAllSection { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
@@ -147,14 +65,11 @@
     .cg-set .cg-chk { flex-direction: row; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size:calc(13px * var(--cg-fs,1)); color: #e6f4ff; }
     .cg-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .cg-hint { font-size:calc(11px * var(--cg-fs,1)); color: #86b3d8; margin-top: 8px; }
-    .cg-lockbox { max-width: 380px; margin: 40px auto; text-align: center; padding: 24px 18px; }
-    .cg-lockbox input { width: 100%; box-sizing: border-box; text-align: center; font-size: 18px; letter-spacing: .15em; margin: 12px 0; padding: 10px; border-radius: 10px; border: 1px solid rgba(56,189,248,.4); background: rgba(2,12,30,.9); color: #fff; }
-    .cg-lock-err { color: #f87171; font-size: 12px; min-height: 18px; margin-bottom: 8px; }
     body.cg-reduce *, body.cg-reduce *::before, body.cg-reduce *::after { animation: none !important; transition: none !important; }
     body.cg-reduce #techBgLayer { display: none; }
     #cg-nav-home { position: fixed; z-index: 80; left: calc(env(safe-area-inset-left, 0px) + 12px); top: calc(env(safe-area-inset-top, 0px) + 12px); display: none; align-items: center; gap: 8px; min-height: 42px; padding: 8px 14px; border-radius: 12px; font-weight: 800; font-size: calc(13px * var(--cg-fs,1)); font-family: inherit; color: #fff; cursor: pointer; background: rgba(8,145,178,.92); border: 1px solid rgba(165,243,252,.35); box-shadow: 0 8px 24px rgba(2,12,30,.6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); touch-action: manipulation; }
     #cg-nav-home.cg-show { display: inline-flex; }
-    #cg-conto.cg-page, #cg-imp.cg-page, #cg-pengwin.cg-page { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
+    #cg-imp.cg-page { padding-top: calc(env(safe-area-inset-top, 0px) + 66px); }
     #sk-overlay { padding-top: calc(env(safe-area-inset-top, 0px) + 66px) !important; }
     body.cg-v-palinsesto > header > div { padding-left: 124px; }
     @media (max-width: 520px) { .cg-hero h1 { font-size:calc(22px * var(--cg-fs,1)); } }
@@ -251,13 +166,10 @@
   }
 
   const HIVE_CELLS = [
-    { pos: "center", go: "palinsesto",   ico: "📅", t: "Palinsesto",    c: "#22d3ee", sid: "cg-s-pal" },
-    { pos: "top",    go: "impostazioni", ico: "⚙️", t: "Impostazioni",  c: "#a78bfa", sid: "cg-s-imp" },
-    { pos: "tr",     go: "top3",         ico: "🏆", t: "Top 3 All",     c: "#f59e0b", sid: "cg-s-top" },
-    { pos: "br",     go: "schedina",     ico: "🎟️", t: "Schedina",      c: "#fbbf24", sid: "cg-s-sch" },
-    { pos: "bot",    act: "update",      ico: "🔄", t: "Aggiorna Dati", c: "#38bdf8", sid: "cg-s-upd", def: "Aggiorna dati" },
-    { pos: "bl",     go: "conto",        ico: "💰", t: "Conto",         c: "#34d399", sid: "cg-s-conto" },
-    { pos: "tl",     go: "pengwin",      ico: "🐧", t: "Pengwin",       c: "#60a5fa", sid: "cg-s-pg" }
+    { pos: "top",    go: "top3",       ico: "🏆", t: "Top 3 All",     c: "#f59e0b", sid: "cg-s-top" },
+    { pos: "bl",     go: "schedina",   ico: "🎟️", t: "Schedina",      c: "#34d399", sid: "cg-s-sch" },
+    { pos: "br",     act: "update",    ico: "🔄", t: "Aggiorna Dati", c: "#a78bfa", sid: "cg-s-upd", def: "Aggiorna dati" },
+    { pos: "center", go: "palinsesto", ico: "📅", t: "Palinsesto",    c: "#22d3ee", sid: "cg-s-pal" }
   ];
 
   function build() {
@@ -274,16 +186,12 @@
         </div>`;
     }).join("");
 
-    mk("cg-home", `<div class="cg-wrap"><div class="cg-hero"><div style="font-size:calc(40px * var(--cg-fs,1))">⚽</div><h1>ComboGesss</h1><p>Statistiche calcio europee 2026/27</p><div id="cg-h-status"></div></div><div class="cg-hive">${hiveHtml}</div><div class="cg-foot" id="cg-h-foot"></div></div>`);
-    mk("cg-conto", `<div class="cg-wrap"><div class="cg-bar"><h2>💰 Conto</h2><button id="cg-lock-now" class="cg-btn" style="margin-left:auto;display:none" type="button">🔒 Blocca</button></div><div id="cg-conto-body"></div></div>`);
-    mk("cg-pengwin", `<div class="cg-wrap"><div class="cg-bar"><h2>🐧 Pengwin — Giocate Top Campionati</h2></div><div id="cg-pengwin-body"></div></div>`);
+    mk("cg-home", `<div class="cg-wrap"><div class="cg-hero"><div style="font-size:calc(40px * var(--cg-fs,1))">⚽</div><h1>ComboGesss</h1><p>Statistiche calcio europee 2026/27</p><div id="cg-h-status"></div></div><div class="cg-hive">${hiveHtml}</div><div class="cg-foot" id="cg-h-foot"></div><div class="cg-foot"><button class="cg-btn" data-go="impostazioni" type="button">⚙️ Impostazioni</button></div></div>`);
     mk("cg-imp", `<div class="cg-wrap"><div class="cg-bar"><h2>⚙️ Impostazioni</h2></div><div id="cg-imp-body"></div></div>`);
     document.addEventListener("click", ev => {
       const u = ev.target.closest('[data-act="update"]'); if (u) { runDataUpdate(); return; }
       const t = ev.target.closest("[data-go]"); if (t) nav(t.dataset.go);
     });
-    $("#cg-lock-now").addEventListener("click", () => { contoUnlocked = false; renderContoProtected(); });
-
     const nb = document.createElement("button");
     nb.id = "cg-nav-home"; nb.type = "button"; nb.setAttribute("aria-label", "Torna alla Home");
     nb.innerHTML = "<span>🏠</span><span>Home</span>";
@@ -305,42 +213,6 @@
     nav("home");
   }
 
-  function renderContoProtected() {
-    const pin = getContoPin();
-    const lockBtn = $("#cg-lock-now");
-    if (lockBtn) lockBtn.style.display = contoUnlocked ? "inline-block" : "none";
-
-    if (contoUnlocked) {
-      if (window.CGConto) window.CGConto.render($("#cg-conto-body"));
-      return;
-    }
-
-    $("#cg-conto-body").innerHTML = `
-      <div class="cg-card cg-lockbox">
-        <div style="font-size:38px">🔒</div>
-        <h3 style="margin:8px 0 4px;font-family:Orbitron,sans-serif">Area Conto Protetta</h3>
-        <div class="cg-hint">Inserisci la password per visualizzare saldo e movimenti.</div>
-        <input id="cg-pin-in" type="password" placeholder="Password / PIN" autocomplete="current-password">
-        <div id="cg-pin-err" class="cg-lock-err"></div>
-        <button id="cg-pin-go" class="cg-btn cg-primary" style="width:100%" type="button">🔓 Sblocca Conto</button>
-      </div>`;
-
-    const check = () => {
-      const val = ($("#cg-pin-in").value || "").trim();
-      if (val === pin) {
-        contoUnlocked = true;
-        renderContoProtected();
-      } else {
-        $("#cg-pin-err").textContent = "Password errata. Riprova.";
-        $("#cg-pin-in").value = "";
-        $("#cg-pin-in").focus();
-      }
-    };
-    $("#cg-pin-go").addEventListener("click", check);
-    $("#cg-pin-in").addEventListener("keydown", e => { if (e.key === "Enter") check(); });
-    setTimeout(() => { const inp = $("#cg-pin-in"); if (inp) inp.focus(); }, 50);
-  }
-
   function go(v) {
     if (v === "schedina") { if (window.CGSchedina) window.CGSchedina.open(); return; }
     if (!VIEWS.includes(v)) v = "home";
@@ -350,9 +222,7 @@
     current = v;
     if (v === "top3") { try { window.toggleTopAll(true); } catch (_) {} }
     if (v === "home") refreshHome();
-    else if (v === "conto") renderContoProtected();
     else if (v === "impostazioni") renderSettings();
-    else if (v === "pengwin") { if (window.CGPengwin) window.CGPengwin.render($("#cg-pengwin-body")); }
     window.scrollTo(0, 0);
     updateNav();
   }
@@ -366,12 +236,6 @@
 
   function refreshHome() {
     const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
-    if (!contoUnlocked) {
-      set("cg-s-conto", "🔒 Protetto");
-    } else if (window.CGConto) {
-      const s = window.CGConto.getSummary(), f = window.CGConto.fmt;
-      set("cg-s-conto", `Saldo ${f(s.balance)}`);
-    }
     let pal = "Caricamento…";
     try {
       const rbl = state.roundsByLeague || {}, keys = Object.keys(rbl);
@@ -390,8 +254,6 @@
     set("cg-s-pal", pal);
     const d = window.CGSchedina ? window.CGSchedina.getDefaults() : { target: 3 };
     set("cg-s-sch", `Quota ${d.target} · ${savedCount()} salv.`);
-    set("cg-s-imp", "Preferenze");
-    set("cg-s-pg", window.CGPengwin ? window.CGPengwin.getSummary() : "Top campionati");
     set("cg-s-top", "12+Under 4,5");
     const st = document.getElementById("dataStatusText"); set("cg-h-status", st ? st.textContent.trim().slice(0, 90) : "");
     const v = document.getElementById("appVersion"); set("cg-h-foot", v ? v.textContent : "");
@@ -405,21 +267,10 @@
     const sched = O ? `<div class="cg-card"><h3>🎟️ Schedina — valori predefiniti</h3><div class="cg-set"><label>Quota target<input id="sd-target" type="number" step="0.1" min="1.2" value="${D.target}"></label><label>Tolleranza${sel("sd-tol", O.tol, D.tol)}</label><label>Eventi min${sel("sd-minLegs", O.min, D.minLegs)}</label><label>Eventi max${sel("sd-maxLegs", O.max, D.maxLegs)}</label><label>Modalità${sel("sd-mode", O.mode, D.mode)}</label><label>Fonte stime${sel("sd-source", O.source, D.source)}</label><label>Ambito${sel("sd-scope", O.scope, D.scope)}</label><label>Prob. minima${sel("sd-minPct", O.pct, D.minPct)}</label><label class="cg-chk"><input id="sd-includeFair" type="checkbox" ${D.includeFair ? "checked" : ""}> Includi quote equa</label></div><div class="cg-row"><button class="cg-btn" data-set="resetdef">↺ Ripristina valori di fabbrica</button></div><div class="cg-hint">Si salvano da soli e vengono usati ogni volta che apri il generatore.</div></div>` : "";
 
     $("#cg-imp-body").innerHTML = `
-      <div class="cg-card"><h3>🔒 Sicurezza Conto</h3>
-        <div class="cg-set">
-          <label>Nuova password Conto<input id="sec-pin" type="password" placeholder="Inserisci password o PIN"></label>
-          <label>Conferma password<input id="sec-pin2" type="password" placeholder="Ripeti password"></label>
-        </div>
-        <div class="cg-row">
-          <button class="cg-btn cg-primary" data-set="save-pin">💾 Salva password</button>
-          <button class="cg-btn cg-danger" data-set="del-pin">↺ Ripristina password predefinita</button>
-        </div>
-        <div class="cg-hint">Password attiva: il Conto richiede lo sblocco all'apertura.</div>
-      </div>
       <div class="cg-card"><h3>🧭 Generale</h3><div class="cg-set"><label>Schermata di avvio${sel("st-start", [["home", "🏠 Home"], ["palinsesto", "📅 Palinsesto"]], S.startView || "home")}</label><label>Simbolo valuta${sel("st-cur", [["€", "€ Euro"], ["$", "$ Dollaro"], ["£", "£ Sterlina"], ["CHF", "CHF Franco"]], S.currency || "€")}</label><label class="cg-chk"><input id="st-motion" type="checkbox" ${S.reduceMotion ? "checked" : ""}> Riduci animazioni (telefoni lenti)</label></div></div>
       ${window.cgAppearance ? window.cgAppearance.html() : ""}
       ${sched}
-      <div class="cg-card"><h3>💾 Dati e backup</h3><div class="cg-row"><button class="cg-btn cg-primary" data-set="export">⬇️ Esporta backup (JSON)</button><button class="cg-btn" data-set="import">⬆️ Importa backup</button><input id="st-file" type="file" accept="application/json,.json" style="display:none"></div><div class="cg-row"><button class="cg-btn cg-danger" data-set="wipe-conto">🗑️ Cancella Conto</button><button class="cg-btn cg-danger" data-set="wipe-sched">🗑️ Cancella schedine salvate</button><button class="cg-btn cg-danger" data-set="wipe-all">⚠️ Cancella tutto</button></div><div class="cg-hint">I dati restano solo su questo dispositivo (localStorage). Esporta un backup prima di cambiare telefono o browser.</div></div>
+      <div class="cg-card"><h3>💾 Dati e backup</h3><div class="cg-row"><button class="cg-btn cg-primary" data-set="export">⬇️ Esporta backup (JSON)</button><button class="cg-btn" data-set="import">⬆️ Importa backup</button><input id="st-file" type="file" accept="application/json,.json" style="display:none"></div><div class="cg-row"><button class="cg-btn cg-danger" data-set="wipe-sched">🗑️ Cancella schedine salvate</button><button class="cg-btn cg-danger" data-set="wipe-all">⚠️ Cancella tutto</button></div><div class="cg-hint">I dati restano solo su questo dispositivo (localStorage). Esporta un backup prima di cambiare telefono o browser.</div></div>
       <div class="cg-card"><h3>🔄 Aggiornamento dati (GitHub)</h3>
         <div class="cg-set">
           <label>Token GitHub<input id="gh-token" type="password" autocomplete="off" placeholder="${ghToken() ? "Token salvato ✓ (lascia vuoto per tenerlo)" : "github_pat_…"}"></label>
@@ -429,7 +280,7 @@
           <button class="cg-btn cg-primary" data-set="save-gh">💾 Salva</button>
           <button class="cg-btn cg-danger" data-set="del-gh">🗑️ Rimuovi token</button>
         </div>
-        <div class="cg-hint">Serve per il pulsante «Aggiorna Dati» della Home. Su GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → solo il repository ${esc(GH_REPO)} → permessi <b>Actions: Read and write</b> (per «Aggiorna Dati») e <b>Contents: Read and write</b> (per salvare il Conto in Excel). Il token resta solo su questo dispositivo e non viene incluso nei backup.</div>
+        <div class="cg-hint">Serve per il pulsante «Aggiorna Dati» della Home. Su GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → solo il repository ${esc(GH_REPO)} → permessi <b>Actions: Read and write</b> (per «Aggiorna Dati»). Il token resta solo su questo dispositivo e non viene incluso nei backup.</div>
       </div>
       <div class="cg-card"><h3>ℹ️ App</h3><div class="cg-hint" style="margin-top:0">${esc((document.getElementById("appVersion") || {}).textContent || "")} · ${esc(((document.getElementById("dataStatusText") || {}).textContent || "").trim().slice(0, 120))}</div><div class="cg-row"><button class="cg-btn" data-set="refresh">🔄 Aggiorna app (svuota cache)</button></div></div>`;
     if (window.cgAppearance) window.cgAppearance.bind($("#cg-imp-body"));
@@ -480,25 +331,7 @@
     const t = ev.target.closest("[data-set]");
     if (!t) return;
     const a = t.dataset.set;
-    if (a === "save-pin") {
-      const p1 = ($("#sec-pin").value || "").trim();
-      const p2 = ($("#sec-pin2").value || "").trim();
-      if (!p1) { alert("Inserisci una password valida."); return; }
-      if (p1 !== p2) { alert("Le due password non coincidono."); return; }
-      const S = loadSet(); S.contoPin = p1; saveSet(S);
-      contoUnlocked = false;
-      alert("Password salvata! Il Conto ora è protetto.");
-      renderSettings();
-    }
-    else if (a === "del-pin") {
-      const check = prompt("Inserisci la password attuale per ripristinare quella predefinita:", "");
-      if (check !== getContoPin()) { alert("Password errata."); return; }
-      const S = loadSet(); delete S.contoPin; saveSet(S);
-      contoUnlocked = false;
-      alert("Password predefinita ripristinata.");
-      renderSettings();
-    }
-    else if (a === "save-gh") {
+    if (a === "save-gh") {
       const tk = ($("#gh-token").value || "").trim();
       const br = ($("#gh-branch").value || "").trim() || "main";
       try {
@@ -517,10 +350,9 @@
     }
     else if (a === "import") $("#st-file").click();
     else if (a === "resetdef") { if (window.CGSchedina) window.CGSchedina.resetDefaults(); renderSettings(); }
-    else if (a === "wipe-conto") { if (confirm("Cancellare TUTTE le voci del Conto?")) { localStorage.removeItem("combogesss_conto"); alert("Conto cancellato."); } }
     else if (a === "wipe-sched") { if (confirm("Cancellare tutte le schedine salvate?")) { localStorage.removeItem("combogesss_schedine"); alert("Schedine cancellate."); } }
     else if (a === "wipe-all") {
-      if (confirm("Cancellare TUTTI i dati (Conto, schedine, impostazioni)?")) {
+      if (confirm("Cancellare TUTTI i dati (schedine, impostazioni)?")) {
         KEYS.forEach(k => localStorage.removeItem(k));
         alert("Dati cancellati. L'app si ricarica."); location.reload();
       }
